@@ -60,6 +60,9 @@ class ALKEBULAN_WAR_GAME_API UAWGFXComponent : public USceneComponent
 {
 	GENERATED_BODY()
 
+	/** The cinematic ultimate drives sprays and debris through the pool. */
+	friend class AAWGUltimateBeast;
+
 public:
 	UAWGFXComponent();
 

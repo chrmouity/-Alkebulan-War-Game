@@ -1,6 +1,7 @@
 #include "AWGFighterCharacter.h"
 #include "Alkebulan_War_Game.h"
 #include "AWGProjectile.h"
+#include "AWGUltimateBeast.h"
 #include "Camera/CameraComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -618,6 +619,22 @@ void AAWGFighterCharacter::UpdateAttack(float DeltaTime)
 	if (!bProjectileSpawned && ActiveAttackData.ProjectileSpawnTime >= 0.f && T >= ActiveAttackData.ProjectileSpawnTime)
 	{
 		bProjectileSpawned = true;
+
+		// The ultimate is not a projectile: it is a staged cinematic — the
+		// creature is born from its caster, hunts along a spline and strikes.
+		if (ActiveAttackData.bLaunchesApparition && Def && Def->FX.ApparitionSkel)
+		{
+			FActorSpawnParameters BP;
+			BP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+			BP.Owner = this;
+			if (AAWGUltimateBeast* Beast = GetWorld()->SpawnActor<AAWGUltimateBeast>(
+				AAWGUltimateBeast::StaticClass(), GetActorLocation(), GetActorRotation(), BP))
+			{
+				Beast->InitBeast(this, Opponent, ActiveAttackData, Def->FX);
+			}
+			return;
+		}
+
 		UClass* ProjClass = ActiveAttackData.ProjectileClass
 			? ActiveAttackData.ProjectileClass.Get()
 			: AAWGProjectile::StaticClass();
