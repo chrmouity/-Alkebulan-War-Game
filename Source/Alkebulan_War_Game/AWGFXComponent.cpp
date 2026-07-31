@@ -1,0 +1,923 @@
+#include "AWGFXComponent.h"
+#include "Alkebulan_War_Game.h"
+#include "Components/PoseableMeshComponent.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/SkeletalMesh.h"
+#include "Animation/AnimSequenceBase.h"
+#include "Components/MeshComponent.h"
+#include "Engine/Texture2D.h"
+#include "Engine/StaticMesh.h"
+#include "GameFramework/Character.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "UObject/ConstructorHelpers.h"
+
+namespace AWGFX
+{
+	/** Sockets energy clings to, in strike-priority order. */
+	static const FName Limbs[] = { TEXT("r_hand"), TEXT("l_hand"), TEXT("r_foot"), TEXT("l_foot") };
+	static const int32 NumLimbs = UE_ARRAY_COUNT(Limbs);
+
+	/** Fallbacks for skeletons that use different naming. */
+	static const FName LimbAlts[][3] = {
+		{ TEXT("RightHand"), TEXT("hand_r"), TEXT("righthand") },
+		{ TEXT("LeftHand"),  TEXT("hand_l"), TEXT("lefthand") },
+		{ TEXT("RightFoot"), TEXT("foot_r"), TEXT("rightfoot") },
+		{ TEXT("LeftFoot"),  TEXT("foot_l"), TEXT("leftfoot") },
+	};
+
+	static constexpr int32 MaxMotes = 420;
+	static constexpr int32 MaxClones = 6;
+
+	/** A fighter is 180cm. The apparition should loom without hiding the fight. */
+	static constexpr float ApparitionTargetHeight = 320.f;
+	/** The coiling creature reads best a little taller than the fighter. */
+	static constexpr float CoilTargetHeight = 230.f;
+
+	/** Uniform scale that fits a mesh's longest axis to TargetSize. */
+	static float FitFromBounds(const FBoxSphereBounds& B, float TargetSize)
+	{
+		const float Longest = FMath::Max3(B.BoxExtent.X, B.BoxExtent.Y, B.BoxExtent.Z) * 2.f;
+		return (Longest > 1.f) ? TargetSize / Longest : 1.f;
+	}
+
+	static float FitScale(const UStaticMesh* Mesh, float TargetSize)
+	{
+		return Mesh ? FitFromBounds(Mesh->GetBounds(), TargetSize) : 1.f;
+	}
+
+	static float FitScale(const USkeletalMesh* Mesh, float TargetSize)
+	{
+		return Mesh ? FitFromBounds(Mesh->GetBounds(), TargetSize) : 1.f;
+	}
+}
+
+UMaterialInterface* UAWGFXComponent::LoadEnergyMaterial()
+{
+	// Authored by the asset pipeline; falls back to an engine material so the
+	// effects still show (untinted) if the pipeline has not run yet.
+	static const TCHAR* Paths[] = {
+		TEXT("/Game/FX/Materials/M_AWG_EnergyV3.M_AWG_EnergyV3"),
+		TEXT("/Game/FX/Materials/M_AWG_EnergyV2.M_AWG_EnergyV2"),
+		TEXT("/Game/FX/Materials/M_AWG_Energy.M_AWG_Energy"),
+		TEXT("/Engine/EngineMaterials/EmissiveMeshMaterial.EmissiveMeshMaterial"),
+		TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"),
+	};
+	for (const TCHAR* P : Paths)
+	{
+		if (UMaterialInterface* M = LoadObject<UMaterialInterface>(nullptr, P))
+		{
+			return M;
+		}
+	}
+	return nullptr;
+}
+
+UAWGFXComponent::UAWGFXComponent()
+{
+	PrimaryComponentTick.bCanEverTick = true;
+	PrimaryComponentTick.TickGroup = TG_PostPhysics; // follow the animated pose
+	bWantsInitializeComponent = true;
+
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> Sphere(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+	if (Sphere.Succeeded())
+	{
+		SphereMesh = Sphere.Object;
+	}
+}
+
+void UAWGFXComponent::BeginPlay()
+{
+	Super::BeginPlay();
+	EnergyMaterial = LoadEnergyMaterial();
+	LastLimbPos.SetNumZeroed(AWGFX::NumLimbs);
+}
+
+void UAWGFXComponent::Configure(const FAWGElementFX& InFX)
+{
+	FX = InFX;
+
+	// Water churns slowly and heavily; wind rips past. Same material, different
+	// flow rate, so the two elements never read the same.
+	FlowSpeed = (FX.Element == EAWGElement::Wind) ? 2.40f : 0.85f;
+
+	// Say plainly which visual each power is actually using, so a power that
+	// silently falls back to the rigid prop is visible in the log instead of
+	// being mistaken for a bad-looking animation.
+	UE_LOG(LogAWG, Warning,
+		TEXT("FX[%s] element=%d | apparition: skel=%s anim=%s static=%s | coil: skel=%s anim=%s static=%s | projectile: skel=%s anim=%s"),
+		*GetOwner()->GetName(), (int32)FX.Element,
+		FX.ApparitionSkel ? *FX.ApparitionSkel->GetName() : TEXT("-"),
+		FX.ApparitionAnim ? *FX.ApparitionAnim->GetName() : TEXT("-"),
+		FX.ApparitionMesh ? *FX.ApparitionMesh->GetName() : TEXT("-"),
+		FX.CoilSkel ? *FX.CoilSkel->GetName() : TEXT("-"),
+		FX.CoilAnim ? *FX.CoilAnim->GetName() : TEXT("-"),
+		FX.CoilMesh ? *FX.CoilMesh->GetName() : TEXT("-"),
+		FX.ProjectileSkel ? *FX.ProjectileSkel->GetName() : TEXT("-"),
+		FX.ProjectileAnim ? *FX.ProjectileAnim->GetName() : TEXT("-"));
+
+	// Prefer the rigged, self-animating version of each power.
+	if (FX.ApparitionSkel && !ApparitionSkelComp)
+	{
+		UMaterialInstanceDynamic* MID = nullptr;
+		ApparitionSkelComp = MakeAnimatedVisual(FX.ApparitionSkel, FX.ApparitionAnim, MID);
+		ApparitionMID = MID;
+		ApparitionFitScale = AWGFX::FitScale(FX.ApparitionSkel, AWGFX::ApparitionTargetHeight);
+	}
+	if (FX.CoilSkel && !CoilSkelComp)
+	{
+		UMaterialInstanceDynamic* MID = nullptr;
+		CoilSkelComp = MakeAnimatedVisual(FX.CoilSkel, FX.CoilAnim, MID);
+		CoilMID = MID;
+		CoilFitScale = AWGFX::FitScale(FX.CoilSkel, AWGFX::CoilTargetHeight);
+	}
+
+	// Apparition (giant creature at full chakra) — hidden until triggered.
+	if (!ApparitionSkelComp && FX.ApparitionMesh && !ApparitionComp)
+	{
+		ApparitionComp = NewObject<UStaticMeshComponent>(GetOwner());
+		ApparitionComp->SetupAttachment(this);
+		ApparitionComp->RegisterComponent();
+		ApparitionComp->SetStaticMesh(FX.ApparitionMesh);
+		ApparitionFitScale = AWGFX::FitScale(FX.ApparitionMesh, AWGFX::ApparitionTargetHeight);
+		ApparitionComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		ApparitionComp->SetCastShadow(false);
+		ApparitionComp->SetVisibility(false);
+		if (EnergyMaterial)
+		{
+			ApparitionMID = UMaterialInstanceDynamic::Create(EnergyMaterial, this);
+			ApparitionMID->SetVectorParameterValue(TEXT("Color"), FX.Color);
+			ApparitionMID->SetScalarParameterValue(TEXT("FlowSpeed"), FlowSpeed);
+			ApparitionMID->SetScalarParameterValue(TEXT("Foam"), FX.Element == EAWGElement::Water ? 1.f : 0.28f);
+			ApparitionMID->SetScalarParameterValue(TEXT("Refract"), FX.Element == EAWGElement::Water ? 0.65f : 0.12f);
+			ApparitionMID->SetScalarParameterValue(TEXT("EmissiveNits"), 650.f);
+			for (int32 i = 0; i < ApparitionComp->GetNumMaterials(); ++i)
+			{
+				ApparitionComp->SetMaterial(i, ApparitionMID);
+			}
+		}
+	}
+
+	// Coil (sea-dragon wrapping the fighter while charging).
+	if (!CoilSkelComp && FX.CoilMesh && !CoilComp)
+	{
+		CoilComp = NewObject<UStaticMeshComponent>(GetOwner());
+		CoilComp->SetupAttachment(this);
+		CoilComp->RegisterComponent();
+		CoilComp->SetStaticMesh(FX.CoilMesh);
+		CoilFitScale = AWGFX::FitScale(FX.CoilMesh, AWGFX::CoilTargetHeight);
+		CoilComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		CoilComp->SetCastShadow(false);
+		CoilComp->SetVisibility(false);
+		if (EnergyMaterial)
+		{
+			CoilMID = UMaterialInstanceDynamic::Create(EnergyMaterial, this);
+			CoilMID->SetVectorParameterValue(TEXT("Color"), FX.Color);
+			CoilMID->SetScalarParameterValue(TEXT("FlowSpeed"), FlowSpeed);
+			CoilMID->SetScalarParameterValue(TEXT("Foam"), FX.Element == EAWGElement::Water ? 1.f : 0.28f);
+			CoilMID->SetScalarParameterValue(TEXT("Refract"), FX.Element == EAWGElement::Water ? 0.65f : 0.12f);
+			CoilMID->SetScalarParameterValue(TEXT("EmissiveNits"), 800.f);
+			for (int32 i = 0; i < CoilComp->GetNumMaterials(); ++i)
+			{
+				CoilComp->SetMaterial(i, CoilMID);
+			}
+		}
+	}
+}
+
+
+
+UTexture2D* UAWGFXComponent::FindBaseColour(UMaterialInterface* Mat)
+{
+	if (!Mat)
+	{
+		return nullptr;
+	}
+	TArray<UTexture*> Used;
+	Mat->GetUsedTextures(Used, EMaterialQualityLevel::Num, true, ERHIFeatureLevel::Num, true);
+	UTexture2D* Best = nullptr;
+	int64 BestArea = 0;
+	for (UTexture* T : Used)
+	{
+		UTexture2D* T2 = Cast<UTexture2D>(T);
+		// Base colour is the sRGB map; normals and packed ORM are linear.
+		if (!T2 || !T2->SRGB)
+		{
+			continue;
+		}
+		const int64 Area = (int64)T2->GetSizeX() * (int64)T2->GetSizeY();
+		if (Area > BestArea)
+		{
+			BestArea = Area;
+			Best = T2;
+		}
+	}
+	return Best;
+}
+
+void UAWGFXComponent::ApplyEnergySkin(UMeshComponent* Comp, UMaterialInterface* Energy,
+	const FLinearColor& Colour, float InFlowSpeed, bool bWater,
+	UMaterialInstanceDynamic*& OutMID, float TexAmount, float EmissiveNits)
+{
+	if (!Comp || !Energy)
+	{
+		return;
+	}
+	// Read the artwork off slot 0 BEFORE overwriting anything.
+	UTexture2D* Base = FindBaseColour(Comp->GetMaterial(0));
+
+	OutMID = UMaterialInstanceDynamic::Create(Energy, Comp);
+	OutMID->SetVectorParameterValue(TEXT("Color"), Colour);
+	OutMID->SetScalarParameterValue(TEXT("FlowSpeed"), InFlowSpeed);
+	OutMID->SetScalarParameterValue(TEXT("Foam"), bWater ? 1.f : 0.28f);
+	OutMID->SetScalarParameterValue(TEXT("Refract"), bWater ? 0.65f : 0.12f);
+	// Large surfaces at full emissive read as white blobs in daylight;
+	// only the small droplets earn the hot values.
+	OutMID->SetScalarParameterValue(TEXT("EmissiveNits"), EmissiveNits);
+	if (Base)
+	{
+		OutMID->SetTextureParameterValue(TEXT("BaseTex"), Base);
+		OutMID->SetScalarParameterValue(TEXT("TexAmount"), TexAmount);
+	}
+	for (int32 i = 0; i < Comp->GetNumMaterials(); ++i)
+	{
+		Comp->SetMaterial(i, OutMID);
+	}
+}
+
+USkeletalMeshComponent* UAWGFXComponent::MakeAnimatedVisual(USkeletalMesh* Mesh,
+	UAnimSequenceBase* Anim, UMaterialInstanceDynamic*& OutMID)
+{
+	if (!Mesh)
+	{
+		return nullptr;
+	}
+	USkeletalMeshComponent* Comp = NewObject<USkeletalMeshComponent>(GetOwner());
+	Comp->SetupAttachment(this);
+	Comp->RegisterComponent();
+	Comp->SetSkeletalMesh(Mesh);
+	Comp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Comp->SetCastShadow(false);
+	Comp->SetVisibility(false);
+	// Keep deforming even when off-screen: these are short, loud effects and a
+	// frozen dragon popping back to life is worse than the cost of ticking it.
+	Comp->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
+	if (Anim)
+	{
+		Comp->SetAnimationMode(EAnimationMode::AnimationSingleNode);
+		Comp->PlayAnimation(Anim, true);   // baked loop from Blender
+		UE_LOG(LogAWG, Warning, TEXT("   -> animated visual %s playing %s (%.2fs), mode=%d"),
+			*Mesh->GetName(), *Anim->GetName(), Anim->GetPlayLength(),
+			(int32)Comp->GetAnimationMode());
+	}
+	else
+	{
+		UE_LOG(LogAWG, Warning, TEXT("   -> visual %s has NO animation: it will not deform"),
+			*Mesh->GetName());
+	}
+	// The mesh's own artwork reads through, but only as a grain: a dark fur or
+	// scale map at full strength turns the whole apparition into a dead grey
+	// prop instead of a creature made of energy.
+	ApplyEnergySkin(Comp, EnergyMaterial, FX.Color, FlowSpeed,
+		FX.Element == EAWGElement::Water, OutMID, /*TexAmount=*/0.30f,
+		/*EmissiveNits=*/650.f);
+	return Comp;
+}
+
+USceneComponent* UAWGFXComponent::ApparitionVisual() const
+{
+	return ApparitionSkelComp ? (USceneComponent*)ApparitionSkelComp : (USceneComponent*)ApparitionComp;
+}
+
+USceneComponent* UAWGFXComponent::CoilVisual() const
+{
+	return CoilSkelComp ? (USceneComponent*)CoilSkelComp : (USceneComponent*)CoilComp;
+}
+
+USkeletalMeshComponent* UAWGFXComponent::GetOwnerMesh() const
+{
+	if (const ACharacter* C = Cast<ACharacter>(GetOwner()))
+	{
+		return C->GetMesh();
+	}
+	return GetOwner() ? GetOwner()->FindComponentByClass<USkeletalMeshComponent>() : nullptr;
+}
+
+bool UAWGFXComponent::GetLimbLocation(int32 LimbIndex, FVector& Out) const
+{
+	USkeletalMeshComponent* M = GetOwnerMesh();
+	if (!M || !LastLimbPos.IsValidIndex(LimbIndex))
+	{
+		return false;
+	}
+	if (M->DoesSocketExist(AWGFX::Limbs[LimbIndex]))
+	{
+		Out = M->GetSocketLocation(AWGFX::Limbs[LimbIndex]);
+		return true;
+	}
+	for (const FName& Alt : AWGFX::LimbAlts[LimbIndex])
+	{
+		if (M->DoesSocketExist(Alt))
+		{
+			Out = M->GetSocketLocation(Alt);
+			return true;
+		}
+	}
+	return false;
+}
+
+// ------------------------------------------------------------------ motes
+
+FAWGMote* UAWGFXComponent::AcquireMote()
+{
+	for (FAWGMote& M : Motes)
+	{
+		if (!M.bActive)
+		{
+			return &M;
+		}
+	}
+	if (Motes.Num() >= AWGFX::MaxMotes)
+	{
+		return nullptr; // pool exhausted; drop rather than stall the frame
+	}
+	FAWGMote NewMote;
+	NewMote.Comp = NewObject<UStaticMeshComponent>(GetOwner());
+	NewMote.Comp->SetupAttachment(this);
+	NewMote.Comp->RegisterComponent();
+	NewMote.Comp->SetStaticMesh(SphereMesh);
+	NewMote.Comp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	NewMote.Comp->SetCastShadow(false);
+	NewMote.Comp->SetAbsolute(true, true, true); // live in world space
+	NewMote.Comp->SetVisibility(false);
+	if (EnergyMaterial)
+	{
+		NewMote.MID = UMaterialInstanceDynamic::Create(EnergyMaterial, this);
+		NewMote.Comp->SetMaterial(0, NewMote.MID);
+	}
+	Motes.Add(NewMote);
+	return &Motes.Last();
+}
+
+void UAWGFXComponent::SpawnMote(const FVector& Loc, const FVector& StartScale, const FVector& EndScale,
+	float Life, const FLinearColor& Color, const FVector& Velocity, float Gravity,
+	float SpinRate, UStaticMesh* Override)
+{
+	FAWGMote* M = AcquireMote();
+	if (!M || !M->Comp)
+	{
+		return;
+	}
+	M->Comp->SetStaticMesh(Override ? Override : SphereMesh.Get());
+	M->Age = 0.f;
+	M->Life = FMath::Max(0.05f, Life);
+	M->StartScale = StartScale;
+	M->EndScale = EndScale;
+	M->Velocity = Velocity;
+	M->Gravity = Gravity;
+	M->SpinRate = SpinRate;
+	M->Color = Color;
+	M->bActive = true;
+	M->Comp->SetWorldLocation(Loc);
+	M->Comp->SetWorldScale3D(StartScale);
+	M->Comp->SetWorldRotation(FRotator(0.f, FMath::FRandRange(0.f, 360.f), 0.f));
+	M->Comp->SetVisibility(true);
+	if (M->MID)
+	{
+		M->MID->SetVectorParameterValue(TEXT("Color"), Color);
+		M->MID->SetScalarParameterValue(TEXT("FlowSpeed"), FlowSpeed);
+		M->MID->SetScalarParameterValue(TEXT("Foam"), FX.Element == EAWGElement::Water ? 1.f : 0.28f);
+		M->MID->SetScalarParameterValue(TEXT("Refract"), FX.Element == EAWGElement::Water ? 0.55f : 0.10f);
+		M->MID->SetScalarParameterValue(TEXT("Opacity"), 1.f);
+		M->MID->SetScalarParameterValue(TEXT("EmissiveNits"), 1300.f);
+	}
+}
+
+void UAWGFXComponent::UpdateMotes(float DeltaTime)
+{
+	for (FAWGMote& M : Motes)
+	{
+		if (!M.bActive || !M.Comp)
+		{
+			continue;
+		}
+		M.Age += DeltaTime;
+		const float T = M.Age / M.Life;
+		if (T >= 1.f)
+		{
+			M.bActive = false;
+			M.Comp->SetVisibility(false);
+			continue;
+		}
+		M.Velocity.Z -= M.Gravity * DeltaTime;
+		M.Comp->AddWorldOffset(M.Velocity * DeltaTime);
+		M.Comp->SetWorldScale3D(FMath::Lerp(M.StartScale, M.EndScale, T));
+		if (!FMath::IsNearlyZero(M.SpinRate))
+		{
+			M.Comp->AddLocalRotation(FRotator(0.f, M.SpinRate * DeltaTime, 0.f));
+		}
+		if (M.MID)
+		{
+			// Fade out on a curve so the tail lingers, like real spray.
+			M.MID->SetScalarParameterValue(TEXT("Opacity"), FMath::Pow(1.f - T, 0.7f));
+		}
+	}
+}
+
+// ------------------------------------------------------------------ clones
+
+void UAWGFXComponent::SpawnClone()
+{
+	USkeletalMeshComponent* Src = GetOwnerMesh();
+	if (!Src || !Src->GetSkeletalMeshAsset())
+	{
+		return;
+	}
+	FAWGAfterImage* Slot = nullptr;
+	for (FAWGAfterImage& C : Clones)
+	{
+		if (!C.bActive)
+		{
+			Slot = &C;
+			break;
+		}
+	}
+	if (!Slot)
+	{
+		if (Clones.Num() >= AWGFX::MaxClones)
+		{
+			return;
+		}
+		FAWGAfterImage NewClone;
+		NewClone.Comp = NewObject<UPoseableMeshComponent>(GetOwner());
+		NewClone.Comp->SetupAttachment(this);
+		NewClone.Comp->RegisterComponent();
+		NewClone.Comp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		NewClone.Comp->SetCastShadow(false);
+		NewClone.Comp->SetAbsolute(true, true, true);
+		Clones.Add(NewClone);
+		Slot = &Clones.Last();
+	}
+
+	Slot->Comp->SetSkinnedAssetAndUpdate(Src->GetSkeletalMeshAsset(), true);
+	Slot->Comp->CopyPoseFromSkeletalComponent(Src);
+	Slot->Comp->SetWorldTransform(Src->GetComponentTransform());
+	Slot->Comp->SetWorldScale3D(Src->GetComponentScale());
+
+	if (Slot->MIDs.Num() == 0 && EnergyMaterial)
+	{
+		for (int32 i = 0; i < Slot->Comp->GetNumMaterials(); ++i)
+		{
+			UMaterialInstanceDynamic* MID = UMaterialInstanceDynamic::Create(EnergyMaterial, this);
+			MID->SetVectorParameterValue(TEXT("Color"), FX.Color);
+			MID->SetScalarParameterValue(TEXT("FlowSpeed"), FlowSpeed);
+			MID->SetScalarParameterValue(TEXT("EmissiveNits"), 480.f);
+
+			// A speed clone must still look like the fighter, so feed the
+			// original material's base-colour map into the ghost shader instead
+			// of rendering a shapeless slab of element colour.
+			if (UMaterialInterface* SrcMat = Src->GetMaterial(i))
+			{
+				TArray<UTexture*> Used;
+				SrcMat->GetUsedTextures(Used, EMaterialQualityLevel::Num, true,
+					ERHIFeatureLevel::Num, true);
+				UTexture2D* Base = nullptr;
+				int64 BestArea = 0;
+				for (UTexture* T : Used)
+				{
+					UTexture2D* T2 = Cast<UTexture2D>(T);
+					// The base-colour map is the sRGB one; normals and ORM are linear.
+					if (!T2 || !T2->SRGB)
+					{
+						continue;
+					}
+					const int64 Area = (int64)T2->GetSizeX() * (int64)T2->GetSizeY();
+					if (Area > BestArea)
+					{
+						BestArea = Area;
+						Base = T2;
+					}
+				}
+				if (Base)
+				{
+					MID->SetTextureParameterValue(TEXT("BaseTex"), Base);
+					MID->SetScalarParameterValue(TEXT("TexAmount"), 1.f);
+				}
+			}
+			Slot->Comp->SetMaterial(i, MID);
+			Slot->MIDs.Add(MID);
+		}
+	}
+	Slot->Age = 0.f;
+	Slot->Life = 0.35f;
+	Slot->bActive = true;
+	Slot->Comp->SetVisibility(true);
+}
+
+void UAWGFXComponent::UpdateClones(float DeltaTime)
+{
+	for (FAWGAfterImage& C : Clones)
+	{
+		if (!C.bActive || !C.Comp)
+		{
+			continue;
+		}
+		C.Age += DeltaTime;
+		const float T = C.Age / C.Life;
+		if (T >= 1.f)
+		{
+			C.bActive = false;
+			C.Comp->SetVisibility(false);
+			continue;
+		}
+		for (UMaterialInstanceDynamic* MID : C.MIDs)
+		{
+			if (MID)
+			{
+				MID->SetScalarParameterValue(TEXT("Opacity"), (1.f - T) * 0.55f);
+			}
+		}
+	}
+}
+
+// ------------------------------------------------------------------ effects
+
+void UAWGFXComponent::OnAttackStarted(float Duration, bool bHeavy)
+{
+	TrailRemaining = Duration;
+	bHeavyAttack = bHeavy;
+	bLimbPosValid = false;
+}
+
+void UAWGFXComponent::OnAttackEnded()
+{
+	TrailRemaining = 0.f;
+}
+
+void UAWGFXComponent::UpdateTrail(float DeltaTime)
+{
+	if (TrailRemaining <= 0.f)
+	{
+		return;
+	}
+	TrailRemaining -= DeltaTime;
+
+	const float Rate = bHeavyAttack ? 0.006f : 0.010f;
+	TrailAccum += DeltaTime;
+	if (TrailAccum < Rate)
+	{
+		return;
+	}
+	TrailAccum = 0.f;
+
+	const bool bWater = (FX.Element == EAWGElement::Water);
+	for (int32 i = 0; i < AWGFX::NumLimbs; ++i)
+	{
+		FVector Pos;
+		if (!GetLimbLocation(i, Pos))
+		{
+			continue;
+		}
+		// Only the two limbs that actually moved this frame emit, so the ribbon
+		// follows the strike instead of haloing the whole body.
+		const FVector Prev = bLimbPosValid ? LastLimbPos[i] : Pos;
+		const float Speed = (Pos - Prev).Size() / FMath::Max(KINDA_SMALL_NUMBER, DeltaTime);
+		LastLimbPos[i] = Pos;
+		if (bLimbPosValid && Speed < 90.f)
+		{
+			continue;
+		}
+
+		// Interpolate along the swing so fast strikes still read as a ribbon.
+		const int32 Steps = bLimbPosValid ? FMath::Clamp(FMath::CeilToInt(Speed / 220.f), 1, 9) : 1;
+		for (int32 s = 0; s < Steps; ++s)
+		{
+			const FVector P = FMath::Lerp(Prev, Pos, (s + 1.f) / Steps);
+			if (bWater)
+			{
+				// Water clings: droplets that stretch along the motion and fall.
+				const float Size = FMath::FRandRange(13.f, 26.f) * (bHeavyAttack ? 1.6f : 1.f);
+				SpawnMote(P + FMath::VRand() * 4.f,
+					FVector(Size * 0.01f), FVector(Size * 0.004f),
+					FMath::FRandRange(0.30f, 0.55f), FX.Color,
+					FMath::VRand() * 40.f, 260.f);
+			}
+			else
+			{
+				// Wind streaks: stretched along the swing, no gravity.
+				const FVector Dir = (Pos - Prev).GetSafeNormal();
+				const float Len = FMath::FRandRange(0.16f, 0.30f);
+				SpawnMote(P, FVector(Len, 0.035f, 0.035f), FVector(Len * 1.6f, 0.005f, 0.005f),
+					FMath::FRandRange(0.18f, 0.32f), FX.Color, Dir * 120.f, 0.f);
+			}
+		}
+	}
+	bLimbPosValid = true;
+}
+
+void UAWGFXComponent::OnPowerStarted(float Duration, bool bUltimate)
+{
+	CoilRemaining = Duration;
+	CoilDuration = FMath::Max(0.2f, Duration);
+	bCoilUltimate = bUltimate;
+	CoilAngle = 0.f;
+
+	if (USceneComponent* C = CoilVisual())
+	{
+		C->SetVisibility(true);
+	}
+
+	// Gathering burst so the power reads even before the coil forms.
+	const FVector Base = GetComponentLocation();
+	for (int32 i = 0; i < 26; ++i)
+	{
+		const FVector Dir = FMath::VRand();
+		SpawnMote(Base + Dir * FMath::FRandRange(90.f, 190.f),
+			FVector(0.16f), FVector(0.02f), 0.45f, FX.Color,
+			-Dir * 320.f, 0.f, 180.f);
+	}
+}
+
+void UAWGFXComponent::UpdateCoil(float DeltaTime)
+{
+	USceneComponent* Coil = CoilVisual();
+	if (CoilRemaining <= 0.f)
+	{
+		if (Coil && Coil->IsVisible())
+		{
+			Coil->SetVisibility(false);
+		}
+		return;
+	}
+	CoilRemaining -= DeltaTime;
+	const float T = 1.f - FMath::Clamp(CoilRemaining / CoilDuration, 0.f, 1.f);
+
+	const FVector Base = GetComponentLocation();
+	CoilAngle += DeltaTime * (bCoilUltimate ? 520.f : 340.f);
+
+	// The dragon/gust body: a mesh spiralling up around the fighter.
+	if (Coil)
+	{
+		// Orbit clear of the fighter: close enough to read as hers, never so
+		// close that it hides her from the camera.
+		const float Radius = FMath::Lerp(260.f, 175.f, T);
+		const float Height = FMath::Lerp(30.f, 240.f, T);
+		const FVector Offset(FMath::Cos(FMath::DegreesToRadians(CoilAngle)) * Radius,
+			FMath::Sin(FMath::DegreesToRadians(CoilAngle)) * Radius, Height);
+		Coil->SetWorldLocation(Base + Offset);
+		// Face along the tangent so it reads as swimming around her.
+		Coil->SetWorldRotation(FRotator(0.f, CoilAngle + 90.f, 0.f));
+		const float S = CoilFitScale * (bCoilUltimate ? 1.0f : 0.7f)
+			* FMath::Lerp(0.35f, 1.0f, FMath::Sin(T * PI));
+		Coil->SetWorldScale3D(FVector(S));
+		if (CoilMID)
+		{
+			CoilMID->SetScalarParameterValue(TEXT("Opacity"), FMath::Sin(T * PI) * 0.7f);
+		}
+	}
+
+	// Trailing body segments so a single mesh still reads as a long creature.
+	const int32 Segments = bCoilUltimate ? 5 : 3;
+	for (int32 i = 1; i <= Segments; ++i)
+	{
+		const float A = CoilAngle - i * 26.f;
+		const float R = FMath::Lerp(150.f, 55.f, T) * (1.f - i * 0.04f);
+		const float H = FMath::Lerp(-40.f, 190.f, T) - i * 22.f;
+		const FVector P = Base + FVector(FMath::Cos(FMath::DegreesToRadians(A)) * R,
+			FMath::Sin(FMath::DegreesToRadians(A)) * R, H);
+		const float Sz = (bCoilUltimate ? 0.24f : 0.17f) * (1.f - i * 0.12f);
+		SpawnMote(P, FVector(Sz), FVector(Sz * 0.3f), 0.28f, FX.Color);
+	}
+}
+
+void UAWGFXComponent::OnDashStarted(float Duration)
+{
+	DashRemaining = Duration;
+	CloneAccum = 0.f;
+	const FVector Base = GetComponentLocation();
+	for (int32 i = 0; i < 14; ++i)
+	{
+		const FVector Dir = FMath::VRand();
+		SpawnMote(Base + Dir * 45.f, FVector(0.22f, 0.05f, 0.05f), FVector(0.5f, 0.005f, 0.005f),
+			0.3f, FX.Color, Dir * 260.f);
+	}
+}
+
+void UAWGFXComponent::OnHitLanded(const FVector& WorldLocation)
+{
+	const bool bWater = (FX.Element == EAWGElement::Water);
+
+	// Impact shell from the burst mesh, if the fighter has one.
+	if (FX.BurstMesh)
+	{
+		SpawnMote(WorldLocation, FVector(0.12f), FVector(0.9f), 0.32f, FX.Color,
+			FVector::ZeroVector, 0.f, 90.f, FX.BurstMesh);
+	}
+
+	// Water splashes outward and falls; wind blows through and vanishes.
+	const int32 Count = bWater ? 46 : 32;
+	for (int32 i = 0; i < Count; ++i)
+	{
+		const FVector Dir = FMath::VRand() + FVector(0, 0, bWater ? 0.7f : 0.f);
+		const FVector V = Dir.GetSafeNormal() * FMath::FRandRange(240.f, 620.f);
+		if (bWater)
+		{
+			SpawnMote(WorldLocation, FVector(FMath::FRandRange(0.05f, 0.11f)), FVector(0.012f),
+				FMath::FRandRange(0.35f, 0.7f), FX.Color, V, 900.f);
+		}
+		else
+		{
+			SpawnMote(WorldLocation, FVector(0.26f, 0.045f, 0.045f), FVector(0.6f, 0.004f, 0.004f),
+				0.28f, FX.Color, V * 1.4f);
+		}
+	}
+}
+
+void UAWGFXComponent::SpawnSteamBurst(const FVector& WorldLocation, float Power)
+{
+	// Water meeting wind: a pale, slow, rising cloud — visibly different from
+	// either element so the clash reads instantly.
+	const FLinearColor Steam(0.92f, 0.95f, 0.98f, 1.f);
+	const int32 Count = FMath::Clamp(FMath::RoundToInt(34.f * Power), 14, 60);
+	for (int32 i = 0; i < Count; ++i)
+	{
+		const FVector Dir = FMath::VRand() + FVector(0, 0, 1.1f);
+		const float Size = FMath::FRandRange(0.16f, 0.34f) * Power;
+		SpawnMote(WorldLocation + FMath::VRand() * 30.f,
+			FVector(Size * 0.35f), FVector(Size * 1.9f),
+			FMath::FRandRange(0.7f, 1.25f), Steam,
+			Dir.GetSafeNormal() * FMath::FRandRange(70.f, 190.f), -60.f);
+	}
+}
+
+void UAWGFXComponent::SpawnClashBurst(const FVector& WorldLocation, const FLinearColor& OtherColor)
+{
+	// A hard white core where the strikes meet...
+	SpawnMote(WorldLocation, FVector(0.05f), FVector(1.1f), 0.22f,
+		FLinearColor(1.f, 0.98f, 0.85f));
+
+	// ...an expanding shock ring...
+	if (FX.BurstMesh)
+	{
+		SpawnMote(WorldLocation, FVector(0.08f), FVector(1.5f), 0.34f,
+			FLinearColor(1.f, 0.95f, 0.8f), FVector::ZeroVector, 0.f, 220.f, FX.BurstMesh);
+	}
+
+	// ...and both elements thrown outward, so you see whose power met whose.
+	for (int32 i = 0; i < 46; ++i)
+	{
+		const FVector Dir = FMath::VRand();
+		const FLinearColor C = (i % 2 == 0) ? FX.Color : OtherColor;
+		SpawnMote(WorldLocation, FVector(FMath::FRandRange(0.10f, 0.20f)), FVector(0.02f),
+			FMath::FRandRange(0.30f, 0.60f), C,
+			Dir.GetSafeNormal() * FMath::FRandRange(420.f, 1000.f), 420.f, 260.f);
+	}
+}
+
+void UAWGFXComponent::SetMaxPowerAura(bool bOn)
+{
+	if (bAuraOn == bOn)
+	{
+		return;
+	}
+	bAuraOn = bOn;
+	if (bOn)
+	{
+		if (USceneComponent* A = ApparitionVisual())
+		{
+			A->SetVisibility(true);
+		}
+	}
+}
+
+void UAWGFXComponent::UpdateAura(float DeltaTime)
+{
+	const float Target = bAuraOn ? 1.f : 0.f;
+	AuraBlend = FMath::FInterpTo(AuraBlend, Target, DeltaTime, 3.f);
+	if (AuraBlend < 0.01f)
+	{
+		if (USceneComponent* A = ApparitionVisual())
+		{
+			if (A->IsVisible())
+			{
+				A->SetVisibility(false);
+			}
+		}
+		return;
+	}
+	AuraPulse += DeltaTime;
+
+	if (USceneComponent* Appar = ApparitionVisual())
+	{
+		const FVector Base = GetComponentLocation();
+		FVector Forward = GetOwner() ? GetOwner()->GetActorForwardVector() : FVector::ForwardVector;
+		if (FacingTarget)
+		{
+			const FVector ToFoe = (FacingTarget->GetActorLocation() - Base).GetSafeNormal2D();
+			if (!ToFoe.IsNearlyZero())
+			{
+				Forward = ToFoe;
+			}
+		}
+		const float BaseScale = ApparitionFitScale * FMath::Max(0.5f, FX.ApparitionScale * 0.25f);
+
+		if (bGuardForm)
+		{
+			// Defensive form: coiled tightly around its owner, circling as a
+			// shield. Denser and closer than the looming stance.
+			const float Spin = AuraPulse * 150.f;
+			const float Wobble = 1.f + 0.09f * FMath::Sin(AuraPulse * 7.f);
+			Appar->SetWorldLocation(Base + FVector(0.f, 0.f, 90.f));
+			Appar->SetWorldRotation(FRotator(0.f, Spin, 0.f));
+			Appar->SetWorldScale3D(FVector(BaseScale * 0.75f * AuraBlend * Wobble));
+			if (ApparitionMID)
+			{
+				ApparitionMID->SetScalarParameterValue(TEXT("Opacity"), AuraBlend * 0.85f);
+			}
+		}
+		else
+		{
+			// Offensive stance: looms on the line between the two fighters and
+			// faces the enemy, wherever the duel has drifted to.
+			const float Breathe = 1.f + 0.05f * FMath::Sin(AuraPulse * 3.4f);
+			// Hovers high over its owner's shoulder, leaning toward the foe —
+			// never parked on the camera axis where it hides the whole duel.
+			const FVector Side = FVector::CrossProduct(Forward, FVector::UpVector);
+			Appar->SetWorldLocation(Base + Forward * 60.f + Side * 150.f + FVector(0.f, 0.f, 430.f));
+			Appar->SetWorldRotation(Forward.Rotation());
+			Appar->SetWorldScale3D(FVector(BaseScale * AuraBlend * Breathe));
+			if (ApparitionMID)
+			{
+				ApparitionMID->SetScalarParameterValue(TEXT("Opacity"), AuraBlend * 0.55f);
+			}
+		}
+	}
+
+	// Constant churn of energy around the fighter while empowered — placeholder
+	// so the empowered state still reads when no apparition mesh is assigned.
+	if (FMath::Fmod(AuraPulse, 0.05f) < DeltaTime)
+	{
+		const FVector Base = GetComponentLocation();
+		const FVector Dir = FMath::VRand();
+		SpawnMote(Base + Dir * FMath::FRandRange(40.f, 110.f),
+			FVector(0.09f), FVector(0.015f), 0.5f, FX.Color,
+			FVector(0, 0, 150.f) + Dir * 40.f);
+	}
+}
+
+void UAWGFXComponent::TickComponent(float DeltaTime, ELevelTick TickType,
+	FActorComponentTickFunction* ThisTickFunction)
+{
+	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+
+	UpdateTrail(DeltaTime);
+	UpdateCoil(DeltaTime);
+	UpdateAura(DeltaTime);
+
+	if (DashRemaining > 0.f)
+	{
+		DashRemaining -= DeltaTime;
+		if (FX.bSpeedClones)
+		{
+			CloneAccum += DeltaTime;
+			if (CloneAccum >= 0.055f)
+			{
+				CloneAccum = 0.f;
+				SpawnClone();
+			}
+		}
+		// Speed streaks pouring off the body.
+		const FVector Base = GetComponentLocation();
+		for (int32 i = 0; i < 2; ++i)
+		{
+			const FVector Off(FMath::FRandRange(-30.f, 30.f), FMath::FRandRange(-30.f, 30.f),
+				FMath::FRandRange(-70.f, 80.f));
+			SpawnMote(Base + Off, FVector(0.30f, 0.04f, 0.04f), FVector(0.75f, 0.003f, 0.003f),
+				0.26f, FX.Color, -GetOwner()->GetActorForwardVector() * 380.f);
+		}
+	}
+
+	// African chakra aura: a warm column of motes rising around the fighter,
+	// deliberately gold rather than elemental so healing never reads as an attack.
+	if (bHealAura)
+	{
+		HealAuraAccum += DeltaTime;
+		if (HealAuraAccum >= 0.035f)
+		{
+			HealAuraAccum = 0.f;
+			const FVector Base = GetComponentLocation();
+			const float Angle = FMath::FRandRange(0.f, 360.f);
+			const float Radius = FMath::FRandRange(35.f, 75.f);
+			const FVector P = Base + FVector(FMath::Cos(FMath::DegreesToRadians(Angle)) * Radius,
+				FMath::Sin(FMath::DegreesToRadians(Angle)) * Radius,
+				FMath::FRandRange(-85.f, -40.f));
+			const FLinearColor Gold(1.f, 0.72f, 0.22f, 1.f);
+			SpawnMote(P, FVector(0.055f), FVector(0.012f),
+				FMath::FRandRange(0.8f, 1.3f), Gold,
+				FVector(0.f, 0.f, FMath::FRandRange(150.f, 260.f)));
+		}
+	}
+
+	UpdateMotes(DeltaTime);
+	UpdateClones(DeltaTime);
+}

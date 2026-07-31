@@ -1,0 +1,253 @@
+#include "AWGProjectile.h"
+#include "AWGFXComponent.h"
+#include "AWGFighterCharacter.h"
+#include "Alkebulan_War_Game.h"
+#include "Components/PointLightComponent.h"
+#include "Components/SphereComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "GameFramework/ProjectileMovementComponent.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "UObject/ConstructorHelpers.h"
+
+AAWGProjectile::AAWGProjectile()
+{
+	PrimaryActorTick.bCanEverTick = true;
+
+	Collision = CreateDefaultSubobject<USphereComponent>(TEXT("Collision"));
+	Collision->InitSphereRadius(60.f);
+	Collision->SetCollisionProfileName(TEXT("OverlapAllDynamic"));
+	RootComponent = Collision;
+
+	MeshComp = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Mesh"));
+	MeshComp->SetupAttachment(RootComponent);
+	MeshComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	MeshComp->SetCastShadow(false);
+
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> Sphere(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+	if (Sphere.Succeeded())
+	{
+		MeshComp->SetStaticMesh(Sphere.Object);
+	}
+
+	Light = CreateDefaultSubobject<UPointLightComponent>(TEXT("Light"));
+	Light->SetupAttachment(RootComponent);
+	Light->SetIntensity(9000.f);
+	Light->SetAttenuationRadius(600.f);
+	Light->SetCastShadows(false);
+
+	Movement = CreateDefaultSubobject<UProjectileMovementComponent>(TEXT("Movement"));
+	Movement->InitialSpeed = 1500.f;
+	Movement->MaxSpeed = 1500.f;
+	Movement->ProjectileGravityScale = 0.f;
+	Movement->bRotationFollowsVelocity = false; // we drive the spin ourselves
+
+	InitialLifeSpan = 2.6f;
+}
+
+void AAWGProjectile::InitProjectile(AAWGFighterCharacter* InOwner, const FAWGAttack& InAttack,
+	const FAWGElementFX& InFX)
+{
+	OwnerFighter = InOwner;
+	Attack = InAttack;
+	FX = InFX;
+
+	// The offensive form of the apparition: the creature itself is thrown at the
+	// opponent — bigger, heavier and slower than a normal blast, and it tracks
+	// hard so it reads as a beast hunting its target.
+	bIsApparitionCharge = InAttack.bLaunchesApparition && FX.ApparitionMesh != nullptr;
+
+	UStaticMesh* Chosen = bIsApparitionCharge ? FX.ApparitionMesh.Get() : FX.ProjectileMesh.Get();
+	if (Chosen && MeshComp)
+	{
+		MeshComp->SetStaticMesh(Chosen);
+	}
+
+	if (bIsApparitionCharge)
+	{
+		Speed = 1250.f;
+		SpinRate = 0.f;             // a charging beast does not barrel-roll
+		HomingTurnRate = 320.f;
+		LifeSeconds = 3.2f;
+		Collision->SetSphereRadius(130.f);
+	}
+	else if (FX.Element == EAWGElement::Wind)
+	{
+		// Wind cuts faster and thinner than water.
+		Speed = 2000.f;
+		SpinRate = 1400.f;
+	}
+}
+
+void AAWGProjectile::BeginPlay()
+{
+	Super::BeginPlay();
+
+	Collision->OnComponentBeginOverlap.AddDynamic(this, &AAWGProjectile::OnOverlap);
+
+	if (UMaterialInterface* Base = UAWGFXComponent::LoadEnergyMaterial())
+	{
+		MID = UMaterialInstanceDynamic::Create(Base, this);
+		MID->SetVectorParameterValue(TEXT("Color"), FX.Color);
+		MID->SetScalarParameterValue(TEXT("Opacity"), 1.f);
+		MID->SetScalarParameterValue(TEXT("EmissiveNits"), 1400.f);
+		for (int32 i = 0; i < MeshComp->GetNumMaterials(); ++i)
+		{
+			MeshComp->SetMaterial(i, MID);
+		}
+	}
+	Light->SetLightColor(FX.Color);
+
+	Movement->InitialSpeed = Speed;
+	Movement->MaxSpeed = Speed;
+	Movement->Velocity = GetActorForwardVector() * Speed;
+	SetLifeSpan(LifeSeconds);
+
+	// Meshy props are authored at arbitrary sizes; normalise to a readable
+	// on-screen scale instead of trusting the source file.
+	if (MeshComp->GetStaticMesh())
+	{
+		const FBoxSphereBounds B = MeshComp->GetStaticMesh()->GetBounds();
+		const float Longest = FMath::Max3(B.BoxExtent.X, B.BoxExtent.Y, B.BoxExtent.Z) * 2.f;
+		if (Longest > 1.f)
+		{
+			const float Target = bIsApparitionCharge ? 380.f
+				: ((FX.Element == EAWGElement::Wind) ? 220.f : 180.f);
+			BaseScale = FVector(Target / Longest);
+			MeshComp->SetWorldScale3D(BaseScale);
+		}
+	}
+}
+
+void AAWGProjectile::Tick(float DeltaTime)
+{
+	Super::Tick(DeltaTime);
+	Age += DeltaTime;
+
+	// Curve toward the opponent so a thrown power stays aimed at whatever
+	// distance and angle the duel is at when it was released.
+	if (HomingTarget && !bConsumed && Movement)
+	{
+		const FVector ToTarget =
+			(HomingTarget->GetActorLocation() + FVector(0.f, 0.f, 40.f) - GetActorLocation());
+		if (!ToTarget.IsNearlyZero())
+		{
+			const FVector Desired = ToTarget.GetSafeNormal();
+			const FVector Current = Movement->Velocity.GetSafeNormal();
+			// Rotate the velocity a limited amount per second: it arcs, it does
+			// not snap, so a well-timed sidestep can still make it miss.
+			const float MaxRad = FMath::DegreesToRadians(HomingTurnRate) * DeltaTime;
+			const FVector NewDir = FMath::VInterpNormalRotationTo(Current, Desired, DeltaTime, HomingTurnRate);
+			Movement->Velocity = NewDir * Movement->Velocity.Size();
+			SetActorRotation(NewDir.Rotation());
+			(void)MaxRad;
+		}
+	}
+
+	if (MeshComp)
+	{
+		// Spin around the travel axis so the vortex reads as boring forward.
+		MeshComp->AddLocalRotation(FRotator(0.f, 0.f, SpinRate * DeltaTime));
+
+		if (FX.Element == EAWGElement::Water)
+		{
+			// Water breathes: swells across its section while flying.
+			const float S = 1.f + 0.12f * FMath::Sin(Age * 14.f);
+			MeshComp->SetWorldScale3D(BaseScale * FVector(1.f, S, S));
+		}
+		else if (bIsApparitionCharge)
+		{
+			// The beast lunges: it surges forward in bursts rather than gliding.
+			const float Lunge = 1.f + 0.14f * FMath::Sin(Age * 9.f);
+			MeshComp->SetWorldScale3D(BaseScale * FVector(Lunge, 1.f, 1.f));
+		}
+		else if (FX.Element == EAWGElement::Wind)
+		{
+			// Wind stretches thin and long as it accelerates.
+			const float L = 1.f + FMath::Min(Age * 1.2f, 0.8f);
+			MeshComp->SetWorldScale3D(BaseScale * FVector(L, 1.f / FMath::Sqrt(L), 1.f / FMath::Sqrt(L)));
+		}
+	}
+	if (Light)
+	{
+		Light->SetIntensity(9000.f * (0.85f + 0.15f * FMath::Sin(Age * 22.f)));
+	}
+}
+
+void AAWGProjectile::ClashWith(AAWGProjectile* Other)
+{
+	if (bConsumed || !Other || Other->bConsumed)
+	{
+		return;
+	}
+	bConsumed = true;
+	Other->bConsumed = true;
+
+	const FVector Mid = (GetActorLocation() + Other->GetActorLocation()) * 0.5f;
+
+	// Both fighters' FX components render the steam so it is visible to either
+	// side of the arena even if one projectile is culled.
+	if (OwnerFighter)
+	{
+		if (UAWGFXComponent* C = OwnerFighter->FindComponentByClass<UAWGFXComponent>())
+		{
+			C->SpawnSteamBurst(Mid, 1.4f);
+		}
+	}
+	if (Other->OwnerFighter)
+	{
+		if (UAWGFXComponent* C = Other->OwnerFighter->FindComponentByClass<UAWGFXComponent>())
+		{
+			C->SpawnSteamBurst(Mid, 1.4f);
+		}
+	}
+	UE_LOG(LogAWG, Log, TEXT("Elemental clash: %d vs %d -> steam"),
+		(int32)FX.Element, (int32)Other->FX.Element);
+
+	Other->Destroy();
+	Destroy();
+}
+
+void AAWGProjectile::Detonate(bool bHit)
+{
+	if (bConsumed)
+	{
+		return;
+	}
+	bConsumed = true;
+	if (OwnerFighter)
+	{
+		if (UAWGFXComponent* C = OwnerFighter->FindComponentByClass<UAWGFXComponent>())
+		{
+			C->OnHitLanded(GetActorLocation());
+		}
+	}
+	Destroy();
+}
+
+void AAWGProjectile::OnOverlap(UPrimitiveComponent*, AActor* OtherActor, UPrimitiveComponent*,
+	int32, bool, const FHitResult&)
+{
+	if (bConsumed || !OtherActor || OtherActor == this || OtherActor == OwnerFighter)
+	{
+		return;
+	}
+
+	// Element vs element: water and wind cancel into steam.
+	if (AAWGProjectile* OtherProj = Cast<AAWGProjectile>(OtherActor))
+	{
+		if (OtherProj->OwnerFighter != OwnerFighter &&
+			OtherProj->GetElement() != FX.Element &&
+			OtherProj->GetElement() != EAWGElement::None &&
+			FX.Element != EAWGElement::None)
+		{
+			ClashWith(OtherProj);
+		}
+		return;
+	}
+
+	if (AAWGFighterCharacter* Victim = Cast<AAWGFighterCharacter>(OtherActor))
+	{
+		Victim->ReceiveHit(OwnerFighter, Attack);
+		Detonate(true);
+	}
+}

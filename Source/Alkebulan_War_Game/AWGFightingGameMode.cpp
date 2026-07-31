@@ -1,0 +1,275 @@
+#include "AWGFightingGameMode.h"
+#include "Alkebulan_War_Game.h"
+#include "AWGEnemyAIController.h"
+#include "AWGFighterCharacter.h"
+#include "AWGFighterDef.h"
+#include "AWGFightingHUD.h"
+#include "AWGPlayerController.h"
+#include "EngineUtils.h"
+#include "GameFramework/PlayerStart.h"
+#include "Kismet/GameplayStatics.h"
+
+AAWGFightingGameMode::AAWGFightingGameMode()
+{
+	PrimaryActorTick.bCanEverTick = true;
+
+	DefaultPawnClass = nullptr; // we spawn fighters ourselves
+	PlayerControllerClass = AAWGPlayerController::StaticClass();
+	HUDClass = AAWGFightingHUD::StaticClass();
+
+	// Sensible defaults; DefaultGame.ini overrides these.
+	Player1DefPath = FSoftObjectPath(TEXT("/Game/Fighters/Defs/DA_Fighter_Meyo.DA_Fighter_Meyo"));
+	Player2DefPath = FSoftObjectPath(TEXT("/Game/Fighters/Defs/DA_Fighter_Panthere.DA_Fighter_Panthere"));
+}
+
+void AAWGFightingGameMode::BeginPlay()
+{
+	Super::BeginPlay();
+
+	// Find two spawn points; fall back to a fixed duel axis.
+	TArray<APlayerStart*> Starts;
+	for (TActorIterator<APlayerStart> It(GetWorld()); It; ++It)
+	{
+		Starts.Add(*It);
+	}
+	if (Starts.Num() >= 2)
+	{
+		Spawn1 = Starts[0]->GetActorTransform();
+		Spawn2 = Starts[1]->GetActorTransform();
+	}
+	else if (Starts.Num() == 1)
+	{
+		Spawn1 = Starts[0]->GetActorTransform();
+		Spawn2 = FTransform(FRotator(0, 180, 0), Spawn1.GetLocation() + FVector(600, 0, 0));
+	}
+	else
+	{
+		Spawn1 = FTransform(FRotator::ZeroRotator, FVector(-300, 0, 120));
+		Spawn2 = FTransform(FRotator(0, 180, 0), FVector(300, 0, 120));
+	}
+	// Face each other.
+	const FVector A = Spawn1.GetLocation(), B = Spawn2.GetLocation();
+	Spawn1.SetRotation(FRotationMatrix::MakeFromX((B - A).GetSafeNormal2D()).ToQuat());
+	Spawn2.SetRotation(FRotationMatrix::MakeFromX((A - B).GetSafeNormal2D()).ToQuat());
+
+	// Default roster if none is configured.
+	if (Roster.Num() == 0)
+	{
+		Roster.Add(Player1DefPath);
+		Roster.Add(Player2DefPath);
+	}
+	RosterNames.Reset();
+	for (int32 i = Roster.Num() - 1; i >= 0; --i)
+	{
+		if (UAWGFighterDef* D = Cast<UAWGFighterDef>(Roster[i].TryLoad()))
+		{
+			continue; // keep; names resolved below in order
+		}
+		UE_LOG(LogAWG, Warning, TEXT("Roster entry missing, dropping: %s"), *Roster[i].ToString());
+		Roster.RemoveAt(i);
+	}
+	for (const FSoftObjectPath& P : Roster)
+	{
+		UAWGFighterDef* D = Cast<UAWGFighterDef>(P.TryLoad());
+		RosterNames.Add(D ? D->DisplayName.ToString() : FString(TEXT("???")));
+	}
+	UE_LOG(LogAWG, Log, TEXT("Roster: %d fighters"), Roster.Num());
+
+	SelectIndex = 0;
+	SetPhase(EAWGMatchPhase::CharacterSelect, 0.f, TEXT("CHOISIS TON COMBATTANT"));
+}
+
+void AAWGFightingGameMode::MoveSelection(int32 Delta)
+{
+	if (!IsSelecting() || Roster.Num() == 0)
+	{
+		return;
+	}
+	SelectIndex = (SelectIndex + Delta + Roster.Num()) % Roster.Num();
+}
+
+void AAWGFightingGameMode::ConfirmSelection()
+{
+	if (!IsSelecting() || Roster.Num() == 0)
+	{
+		return;
+	}
+	// A stray keystroke left over from launching the game (or a gamepad resting
+	// on a button) used to skip the roster before the player saw it. Ignore
+	// confirmations for the first moments the screen is up.
+	if (SelectLockout > 0.f)
+	{
+		return;
+	}
+
+	// The player takes the highlighted fighter; the AI takes the next one along
+	// so the two are never the same character.
+	const FSoftObjectPath PlayerDef = Roster[SelectIndex];
+	const FSoftObjectPath AIDef = Roster[(SelectIndex + 1) % Roster.Num()];
+
+	Fighter1 = SpawnFighter(PlayerDef, Spawn1, /*bPlayer=*/true);
+	Fighter2 = SpawnFighter(AIDef, Spawn2, /*bPlayer=*/false);
+
+	if (Fighter1 && Fighter2)
+	{
+		Fighter1->Opponent = Fighter2;
+		Fighter2->Opponent = Fighter1;
+		Fighter1->OnKO.AddDynamic(this, &AAWGFightingGameMode::HandleKO);
+		Fighter2->OnKO.AddDynamic(this, &AAWGFightingGameMode::HandleKO);
+	}
+
+	P1Wins = P2Wins = 0;
+	RoundNumber = 1;
+	StartRound();
+}
+
+AAWGFighterCharacter* AAWGFightingGameMode::SpawnFighter(const FSoftObjectPath& DefPath, const FTransform& At, bool bPlayer)
+{
+	UAWGFighterDef* Def = Cast<UAWGFighterDef>(DefPath.TryLoad());
+	if (!Def)
+	{
+		UE_LOG(LogAWG, Warning, TEXT("FighterDef not found at '%s' — spawning with no visuals"), *DefPath.ToString());
+	}
+
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
+	AAWGFighterCharacter* F = GetWorld()->SpawnActor<AAWGFighterCharacter>(AAWGFighterCharacter::StaticClass(), At, Params);
+	if (!F)
+	{
+		return nullptr;
+	}
+	if (Def)
+	{
+		F->InitFighter(Def);
+	}
+
+	if (bPlayer)
+	{
+		if (APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0))
+		{
+			PC->Possess(F);
+		}
+	}
+	else
+	{
+		AAWGEnemyAIController* AI = GetWorld()->SpawnActor<AAWGEnemyAIController>();
+		if (AI)
+		{
+			AI->Possess(F);
+		}
+	}
+	return F;
+}
+
+void AAWGFightingGameMode::SetPhase(EAWGMatchPhase NewPhase, float Duration, const FString& InAnnouncement)
+{
+	Phase = NewPhase;
+	PhaseTimer = Duration;
+	Announcement = InAnnouncement;
+
+	if (NewPhase == EAWGMatchPhase::CharacterSelect)
+	{
+		SelectLockout = 0.75f;
+	}
+
+	// Fighters may only act once the round is live.
+	const bool bLive = (NewPhase == EAWGMatchPhase::Fighting);
+	if (Fighter1) { Fighter1->SetActionsEnabled(bLive); }
+	if (Fighter2) { Fighter2->SetActionsEnabled(bLive); }
+}
+
+void AAWGFightingGameMode::StartRound()
+{
+	if (Fighter1) { Fighter1->ResetForRound(Spawn1); }
+	if (Fighter2) { Fighter2->ResetForRound(Spawn2); }
+	RoundTimeRemaining = RoundSeconds;
+	SetPhase(EAWGMatchPhase::Intro, 2.f, FString::Printf(TEXT("ROUND %d"), RoundNumber));
+}
+
+void AAWGFightingGameMode::HandleKO(AAWGFighterCharacter* Victim, AAWGFighterCharacter*)
+{
+	if (Phase != EAWGMatchPhase::Fighting)
+	{
+		return;
+	}
+	EndRound(Victim == Fighter1 ? 2 : 1);
+}
+
+void AAWGFightingGameMode::EndRound(int32 WinnerIndex)
+{
+	if (WinnerIndex == 1) { P1Wins++; }
+	else if (WinnerIndex == 2) { P2Wins++; }
+
+	const bool bMatchOver = P1Wins >= RoundsToWin || P2Wins >= RoundsToWin;
+	if (bMatchOver)
+	{
+		FString Winner = (P1Wins > P2Wins)
+			? (Fighter1 && Fighter1->Def ? Fighter1->Def->DisplayName.ToString() : TEXT("JOUEUR 1"))
+			: (Fighter2 && Fighter2->Def ? Fighter2->Def->DisplayName.ToString() : TEXT("JOUEUR 2"));
+		SetPhase(EAWGMatchPhase::MatchEnd, 6.f, FString::Printf(TEXT("%s GAGNE !"), *Winner));
+	}
+	else
+	{
+		SetPhase(EAWGMatchPhase::RoundEnd, 3.f, WinnerIndex == 0 ? TEXT("EGALITE") : TEXT("K.O. !"));
+	}
+}
+
+void AAWGFightingGameMode::Tick(float DeltaTime)
+{
+	Super::Tick(DeltaTime);
+
+	switch (Phase)
+	{
+	case EAWGMatchPhase::CharacterSelect:
+		SelectLockout = FMath::Max(0.f, SelectLockout - DeltaTime);
+		break; // otherwise waits for the player
+
+	case EAWGMatchPhase::Intro:
+		PhaseTimer -= DeltaTime;
+		if (PhaseTimer <= 0.f)
+		{
+			SetPhase(EAWGMatchPhase::Fighting, 0.f, TEXT("COMBATTEZ !"));
+			PhaseTimer = 1.2f; // announcement lingers briefly
+		}
+		break;
+
+	case EAWGMatchPhase::Fighting:
+		if (PhaseTimer > 0.f)
+		{
+			PhaseTimer -= DeltaTime;
+			if (PhaseTimer <= 0.f)
+			{
+				Announcement.Empty();
+			}
+		}
+		RoundTimeRemaining -= DeltaTime;
+		if (RoundTimeRemaining <= 0.f)
+		{
+			// Time out: most health wins the round.
+			const float H1 = Fighter1 ? Fighter1->GetHealthPct() : 0.f;
+			const float H2 = Fighter2 ? Fighter2->GetHealthPct() : 0.f;
+			EndRound(H1 > H2 ? 1 : (H2 > H1 ? 2 : 0));
+		}
+		break;
+
+	case EAWGMatchPhase::RoundEnd:
+		PhaseTimer -= DeltaTime;
+		if (PhaseTimer <= 0.f)
+		{
+			RoundNumber++;
+			StartRound();
+		}
+		break;
+
+	case EAWGMatchPhase::MatchEnd:
+		PhaseTimer -= DeltaTime;
+		if (PhaseTimer <= 0.f)
+		{
+			// Back to the roster so the player can switch fighter between matches.
+			if (Fighter1) { Fighter1->Destroy(); Fighter1 = nullptr; }
+			if (Fighter2) { Fighter2->Destroy(); Fighter2 = nullptr; }
+			SetPhase(EAWGMatchPhase::CharacterSelect, 0.f, TEXT("CHOISIS TON COMBATTANT"));
+		}
+		break;
+	}
+}

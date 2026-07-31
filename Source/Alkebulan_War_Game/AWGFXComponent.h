@@ -1,0 +1,211 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Components/SceneComponent.h"
+#include "AWGFighterDef.h"
+#include "AWGFXComponent.generated.h"
+
+class UStaticMesh;
+class UStaticMeshComponent;
+class UMaterialInterface;
+class UMaterialInstanceDynamic;
+class UPoseableMeshComponent;
+class USkeletalMeshComponent;
+class USkeletalMesh;
+
+/** One live energy particle, backed by a pooled static mesh component. */
+USTRUCT()
+struct FAWGMote
+{
+	GENERATED_BODY()
+
+	UPROPERTY() TObjectPtr<UStaticMeshComponent> Comp = nullptr;
+	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> MID = nullptr;
+
+	float Age = 0.f;
+	float Life = 0.f;
+	FVector StartScale = FVector::OneVector;
+	FVector EndScale = FVector::ZeroVector;
+	FVector Velocity = FVector::ZeroVector;
+	float Gravity = 0.f;
+	float SpinRate = 0.f;
+	FLinearColor Color = FLinearColor::White;
+	bool bActive = false;
+};
+
+/** A fading snapshot of the fighter's pose — the ninja speed clone. */
+USTRUCT()
+struct FAWGAfterImage
+{
+	GENERATED_BODY()
+
+	UPROPERTY() TObjectPtr<UPoseableMeshComponent> Comp = nullptr;
+	UPROPERTY() TArray<TObjectPtr<UMaterialInstanceDynamic>> MIDs;
+
+	float Age = 0.f;
+	float Life = 0.f;
+	bool bActive = false;
+};
+
+/**
+ * Every power visual a fighter has, animated from code so the energy tracks the
+ * real attack animation. Water clings and splashes; wind streaks and clones.
+ * The effects also sit over the limbs during strikes, which conveniently hides
+ * skinning artefacts on the auto-rigged meshes.
+ */
+UCLASS(ClassGroup = (AWG), meta = (BlueprintSpawnableComponent))
+class ALKEBULAN_WAR_GAME_API UAWGFXComponent : public USceneComponent
+{
+	GENERATED_BODY()
+
+public:
+	UAWGFXComponent();
+
+	virtual void BeginPlay() override;
+	virtual void TickComponent(float DeltaTime, ELevelTick TickType,
+		FActorComponentTickFunction* ThisTickFunction) override;
+
+	/** Apply the fighter's elemental FX set. */
+	void Configure(const FAWGElementFX& InFX);
+
+	// ---- events driven by AAWGFighterCharacter ----
+
+	/** Melee string started: energy clings to the striking limbs. */
+	void OnAttackStarted(float Duration, bool bHeavy);
+	void OnAttackEnded();
+
+	/** Power started: water coils into a sea-dragon, wind gathers. */
+	void OnPowerStarted(float Duration, bool bUltimate);
+
+	/** Chakra dash: streaks and speed clones. */
+	void OnDashStarted(float Duration);
+
+	/** A hit connected — splash / gust at the impact point. */
+	void OnHitLanded(const FVector& WorldLocation);
+
+	/** Full chakra: the apparition wraps the fighter. */
+	void SetMaxPowerAura(bool bOn);
+
+	/**
+	 * Defensive form: the creature coils tightly around its owner as a shield
+	 * instead of looming ahead of them. Held while the guard key is down.
+	 */
+	void SetGuardForm(bool bOn) { bGuardForm = bOn; }
+	bool IsGuardForm() const { return bGuardForm && AuraBlend > 0.2f; }
+
+	/** True when an apparition mesh is actually available to manifest. */
+	bool HasApparition() const { return FX.ApparitionSkel || FX.ApparitionMesh; }
+
+	/** African chakra aura: warm motes rising around the fighter while healing. */
+	void SetHealAura(bool bOn) { bHealAura = bOn; }
+
+	/** Steam: water met wind. Called on both sides of a clash. */
+	void SpawnSteamBurst(const FVector& WorldLocation, float Power);
+
+	/** Two strikes met: a shockwave ring plus both fighters' elements colliding. */
+	void SpawnClashBurst(const FVector& WorldLocation, const FLinearColor& OtherColor);
+
+	/** Who the fighter is facing. Effects orient themselves toward this. */
+	void SetFacingTarget(AActor* InTarget) { FacingTarget = InTarget; }
+
+	EAWGElement GetElement() const { return FX.Element; }
+	const FAWGElementFX& GetFX() const { return FX; }
+
+	/** Shared with projectiles so every effect uses the same energy look. */
+	static UMaterialInterface* LoadEnergyMaterial();
+
+	/**
+	 * The biggest sRGB map on a material — its base colour. Used to keep a mesh's
+	 * own artwork visible through the energy shader instead of replacing it with
+	 * flat colour.
+	 */
+	static UTexture2D* FindBaseColour(UMaterialInterface* Mat);
+
+	/**
+	 * Swap a mesh over to the energy material while preserving its own texture,
+	 * so a power still looks like scales or fur rather than a coloured blob.
+	 */
+	static void ApplyEnergySkin(class UMeshComponent* Comp, UMaterialInterface* Energy,
+		const FLinearColor& Colour, float FlowSpeed, bool bWater,
+		UMaterialInstanceDynamic*& OutMID, float TexAmount = 0.75f,
+		float EmissiveNits = 2200.f);
+
+protected:
+	UPROPERTY() FAWGElementFX FX;
+
+	UPROPERTY() TObjectPtr<UStaticMesh> SphereMesh = nullptr;
+	UPROPERTY() TObjectPtr<UMaterialInterface> EnergyMaterial = nullptr;
+
+	UPROPERTY() TArray<FAWGMote> Motes;
+	UPROPERTY() TArray<FAWGAfterImage> Clones;
+
+	UPROPERTY() TObjectPtr<UStaticMeshComponent> ApparitionComp = nullptr;
+	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> ApparitionMID = nullptr;
+
+	UPROPERTY() TObjectPtr<UStaticMeshComponent> CoilComp = nullptr;
+	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> CoilMID = nullptr;
+
+	// Rigged variants. When a power ships with a skeleton and a baked loop we
+	// drive these instead, so the mesh itself deforms rather than just moving.
+	UPROPERTY() TObjectPtr<USkeletalMeshComponent> ApparitionSkelComp = nullptr;
+	UPROPERTY() TObjectPtr<USkeletalMeshComponent> CoilSkelComp = nullptr;
+
+	/** Whichever component is actually representing each effect this run. */
+	USceneComponent* ApparitionVisual() const;
+	USceneComponent* CoilVisual() const;
+
+	/** Builds a looping, self-animating visual; returns null if no skel mesh. */
+	USkeletalMeshComponent* MakeAnimatedVisual(USkeletalMesh* Mesh, UAnimSequenceBase* Anim,
+		UMaterialInstanceDynamic*& OutMID);
+
+	/** Source meshes are authored at arbitrary sizes; these normalise them to a
+	 *  readable on-screen height instead of trusting the exported scale. */
+	float ApparitionFitScale = 1.f;
+	float CoilFitScale = 1.f;
+
+	/** The opponent. Apparitions face it; nothing points into empty arena. */
+	UPROPERTY() TObjectPtr<AActor> FacingTarget = nullptr;
+
+	/** Feeds the material's FlowSpeed: water is slow and heavy, wind is quick. */
+	float FlowSpeed = 0.35f;
+
+	// --- state ---
+	float TrailRemaining = 0.f;
+	float TrailAccum = 0.f;
+	bool bHeavyAttack = false;
+	TArray<FVector> LastLimbPos;
+	bool bLimbPosValid = false;
+
+	float CoilRemaining = 0.f;
+	float CoilDuration = 1.f;
+	bool bCoilUltimate = false;
+	float CoilAngle = 0.f;
+
+	float DashRemaining = 0.f;
+	float CloneAccum = 0.f;
+
+	bool bAuraOn = false;
+	bool bGuardForm = false;
+	bool bHealAura = false;
+	float HealAuraAccum = 0.f;
+	float AuraBlend = 0.f;
+	float AuraPulse = 0.f;
+
+	// --- helpers ---
+	USkeletalMeshComponent* GetOwnerMesh() const;
+	bool GetLimbLocation(int32 LimbIndex, FVector& Out) const;
+
+	FAWGMote* AcquireMote();
+	void SpawnMote(const FVector& Loc, const FVector& StartScale, const FVector& EndScale,
+		float Life, const FLinearColor& Color,
+		const FVector& Velocity = FVector::ZeroVector,
+		float Gravity = 0.f, float SpinRate = 0.f, UStaticMesh* Override = nullptr);
+	void UpdateMotes(float DeltaTime);
+
+	void SpawnClone();
+	void UpdateClones(float DeltaTime);
+
+	void UpdateTrail(float DeltaTime);
+	void UpdateCoil(float DeltaTime);
+	void UpdateAura(float DeltaTime);
+};
