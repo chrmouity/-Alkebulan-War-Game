@@ -26,26 +26,33 @@ void AAWGFightingGameMode::BeginPlay()
 {
 	Super::BeginPlay();
 
-	// Find two spawn points; fall back to a fixed duel axis.
+	// Find two spawn points; fall back to a fixed duel axis. Stale starts
+	// inherited from an older arena (far from the centre or up in the air)
+	// would open the round at the edge of the world — refuse them.
 	TArray<APlayerStart*> Starts;
 	for (TActorIterator<APlayerStart> It(GetWorld()); It; ++It)
 	{
-		Starts.Add(*It);
+		const FVector L = (*It)->GetActorLocation();
+		if (FVector2D(L.X, L.Y).Size() <= 1500.f && FMath::Abs(L.Z) <= 400.f)
+		{
+			Starts.Add(*It);
+		}
+		else
+		{
+			UE_LOG(LogAWG, Warning, TEXT("PlayerStart hors zone ignore (%.0f %.0f %.0f)"),
+				L.X, L.Y, L.Z);
+		}
 	}
 	if (Starts.Num() >= 2)
 	{
 		Spawn1 = Starts[0]->GetActorTransform();
 		Spawn2 = Starts[1]->GetActorTransform();
 	}
-	else if (Starts.Num() == 1)
-	{
-		Spawn1 = Starts[0]->GetActorTransform();
-		Spawn2 = FTransform(FRotator(0, 180, 0), Spawn1.GetLocation() + FVector(600, 0, 0));
-	}
 	else
 	{
-		Spawn1 = FTransform(FRotator::ZeroRotator, FVector(-300, 0, 120));
-		Spawn2 = FTransform(FRotator(0, 180, 0), FVector(300, 0, 120));
+		// Centre of the flat fight circle, facing each other down the beach.
+		Spawn1 = FTransform(FRotator::ZeroRotator, FVector(-350, 0, 140));
+		Spawn2 = FTransform(FRotator(0, 180, 0), FVector(350, 0, 140));
 	}
 	// Face each other.
 	const FVector A = Spawn1.GetLocation(), B = Spawn2.GetLocation();

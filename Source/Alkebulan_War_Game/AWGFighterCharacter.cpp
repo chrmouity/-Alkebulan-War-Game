@@ -147,7 +147,8 @@ void AAWGFighterCharacter::Tick(float DeltaTime)
 		{
 			const FVector2D Dir2D = (FlatDist > 1.f)
 				? FVector2D(Loc.X, Loc.Y) / FlatDist : FVector2D(1.f, 0.f);
-			const float R = FMath::Min(FlatDist, 2200.f);
+			// Drop back INSIDE the flat fight circle, never on its rim.
+			const float R = FMath::Min(FlatDist, 800.f);
 			SetActorLocation(FVector(Dir2D.X * R, Dir2D.Y * R, 220.f), false,
 				nullptr, ETeleportType::TeleportPhysics);
 			GetCharacterMovement()->Velocity = FVector::ZeroVector;
