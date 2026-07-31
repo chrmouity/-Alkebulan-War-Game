@@ -37,7 +37,7 @@ AAWGFighterCharacter::AAWGFighterCharacter()
 	SpringArm->bInheritYaw = false;
 	SpringArm->bInheritRoll = false;
 	SpringArm->bEnableCameraLag = true;
-	SpringArm->CameraLagSpeed = 8.f;
+	SpringArm->CameraLagSpeed = 13.f; // keep up with launches: never lose the fighter
 	SpringArm->TargetArmLength = 780.f;
 	// Keep the probe on so the camera never ends up inside arena geometry, but
 	// keep it thin so ordinary props barely disturb the duel framing.
@@ -822,6 +822,20 @@ void AAWGFighterCharacter::ReceiveHit(AAWGFighterCharacter* Attacker, const FAWG
 		{
 			PC->PlayerCameraManager->StartCameraShake(UAWGHitCameraShake::StaticClass(), Attack.HitShake);
 		}
+
+		// Hit-stop: both fighters freeze a few frames on contact. This is what
+		// makes a strike feel like it LANDED instead of passing through.
+		const float Freeze = FMath::Clamp(0.05f + Attack.Damage * 0.003f, 0.05f, 0.14f);
+		CustomTimeDilation = 0.05f;
+		Attacker->CustomTimeDilation = 0.05f;
+		FTimerHandle StopH;
+		TWeakObjectPtr<AAWGFighterCharacter> WeakMe(this);
+		TWeakObjectPtr<AAWGFighterCharacter> WeakAtk(Attacker);
+		GetWorldTimerManager().SetTimer(StopH, FTimerDelegate::CreateLambda([WeakMe, WeakAtk]()
+		{
+			if (WeakMe.IsValid()) { WeakMe->CustomTimeDilation = 1.f; }
+			if (WeakAtk.IsValid()) { WeakAtk->CustomTimeDilation = 1.f; }
+		}), Freeze, false);
 	}
 
 	if (Health <= 0.f)

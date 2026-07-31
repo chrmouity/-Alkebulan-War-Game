@@ -5,6 +5,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "Animation/AnimSequenceBase.h"
+#include "Animation/AnimSingleNodeInstance.h"
 #include "Components/MeshComponent.h"
 #include "Engine/Texture2D.h"
 #include "Engine/StaticMesh.h"
@@ -262,7 +263,9 @@ USkeletalMeshComponent* UAWGFXComponent::MakeAnimatedVisual(USkeletalMesh* Mesh,
 	Comp->RegisterComponent();
 	Comp->SetSkeletalMesh(Mesh);
 	Comp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	Comp->SetCastShadow(false);
+	// A creature that throws a real shadow on the sand belongs to the world;
+	// a shadowless one reads as a sticker pasted over it.
+	Comp->SetCastShadow(true);
 	Comp->SetVisibility(false);
 	// Keep deforming even when off-screen: these are short, loud effects and a
 	// frozen dragon popping back to life is worse than the cost of ticking it.
@@ -284,7 +287,7 @@ USkeletalMeshComponent* UAWGFXComponent::MakeAnimatedVisual(USkeletalMesh* Mesh,
 	// scale map at full strength turns the whole apparition into a dead grey
 	// prop instead of a creature made of energy.
 	ApplyEnergySkin(Comp, EnergyMaterial, FX.Color, FlowSpeed,
-		FX.Element == EAWGElement::Water, OutMID, /*TexAmount=*/0.30f,
+		FX.Element == EAWGElement::Water, OutMID, /*TexAmount=*/0.55f,
 		/*EmissiveNits=*/40.f);
 	return Comp;
 }
@@ -957,18 +960,91 @@ void UAWGFXComponent::UpdateAura(float DeltaTime)
 		}
 		else
 		{
-			// Offensive stance: looms on the line between the two fighters and
-			// faces the enemy, wherever the duel has drifted to.
-			const float Breathe = 1.f + 0.05f * FMath::Sin(AuraPulse * 3.4f);
-			// Hovers high over its owner's shoulder, leaning toward the foe —
-			// never parked on the camera axis where it hides the whole duel.
+			// Offensive stance, driven by the baked animation's own phases so
+			// the creature's travel matches what its body is doing: it swims or
+			// prowls beside its owner, rears back in anticipation, darts at the
+			// enemy exactly when the jaw or claws snap, then glides back.
+			float Phase = 0.f;
+			if (USkeletalMeshComponent* SkelC = Cast<USkeletalMeshComponent>(Appar))
+			{
+				if (UAnimSingleNodeInstance* Inst = SkelC->GetSingleNodeInstance())
+				{
+					const float Len = Inst->GetLength();
+					if (Len > 0.f)
+					{
+						Phase = Inst->GetCurrentTime() / Len;
+					}
+				}
+			}
+			auto Window = [](float T, float A, float B)
+			{
+				if (T <= A || T >= B) { return 0.f; }
+				const float U = (T - A) / (B - A);
+				const float S = (U < 0.3f) ? U / 0.3f : (U > 0.7f ? (1.f - U) / 0.3f : 1.f);
+				return S * S * (3.f - 2.f * S);
+			};
+
 			const FVector Side = FVector::CrossProduct(Forward, FVector::UpVector);
-			Appar->SetWorldLocation(Base + Forward * 60.f + Side * 150.f + FVector(0.f, 0.f, 430.f));
-			Appar->SetWorldRotation(Forward.Rotation());
+			const bool bWater = (FX.Element == EAWGElement::Water);
+
+			// cruising path beside the owner (weaves while swimming/prowling)
+			const float Weave = FMath::Sin(AuraPulse * (bWater ? 1.6f : 2.3f));
+			FVector Pos = Base + Forward * 60.f + Side * (150.f + 70.f * Weave)
+				+ FVector(0.f, 0.f, 430.f + 40.f * FMath::Sin(AuraPulse * 2.1f));
+
+			// anticipation: pull back and rise
+			const float Rear = Window(Phase, 0.50f, 0.68f);
+			Pos += (-Forward * 140.f + FVector(0.f, 0.f, 90.f)) * Rear;
+			// strike/swipe: dart hard toward the enemy
+			const float Strike = Window(Phase, bWater ? 0.66f : 0.76f, bWater ? 0.82f : 0.92f);
+			if (FacingTarget)
+			{
+				const FVector Prey = FacingTarget->GetActorLocation() + FVector(0.f, 0.f, 160.f);
+				Pos = FMath::Lerp(Pos, Prey, Strike * 0.55f);
+			}
+
+			// bank into the motion instead of standing bolt upright
+			FRotator Look = Forward.Rotation();
+			Look.Roll = 14.f * Weave * (1.f - Strike);
+			Look.Pitch = -18.f * Strike + 6.f * Rear;
+
+			const float Breathe = 1.f + 0.05f * FMath::Sin(AuraPulse * 3.4f) + 0.06f * Rear;
+			Appar->SetWorldLocation(Pos);
+			Appar->SetWorldRotation(Look);
 			Appar->SetWorldScale3D(FVector(BaseScale * AuraBlend * Breathe));
 			if (ApparitionMID)
 			{
-				ApparitionMID->SetScalarParameterValue(TEXT("Opacity"), AuraBlend * 0.55f);
+				ApparitionMID->SetScalarParameterValue(TEXT("Opacity"), AuraBlend * (0.55f + 0.25f * Strike));
+			}
+
+			// secondary life: water drips off the swimming body; the panther's
+			// lunge rips sand off the ground beneath it.
+			SecondaryFXAccum += DeltaTime;
+			if (SecondaryFXAccum >= 0.09f)
+			{
+				SecondaryFXAccum = 0.f;
+				if (USkeletalMeshComponent* SkelC = Cast<USkeletalMeshComponent>(Appar))
+				{
+					const int32 NumB = SkelC->GetNumBones();
+					if (NumB > 2)
+					{
+						const FName Bone = SkelC->GetBoneName(FMath::RandRange(1, NumB - 1));
+						const FVector BodyP = SkelC->GetBoneLocation(Bone);
+						if (bWater)
+						{
+							SpawnMote(BodyP, FVector(0.05f), FVector(0.015f), 0.7f,
+								FX.Color * 1.1f, FVector(0.f, 0.f, -40.f), 980.f);
+						}
+						else if (Strike > 0.3f)
+						{
+							SpawnMote(FVector(BodyP.X, BodyP.Y, Base.Z - 80.f),
+								FVector(0.10f), FVector(0.22f), 0.5f,
+								FLinearColor(0.55f, 0.48f, 0.34f, 1.f),
+								FVector(FMath::FRandRange(-1.f, 1.f), FMath::FRandRange(-1.f, 1.f), 0.6f) * 240.f,
+								300.f, 300.f);
+						}
+					}
+				}
 			}
 		}
 	}
