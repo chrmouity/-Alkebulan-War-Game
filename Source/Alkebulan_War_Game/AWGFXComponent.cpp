@@ -10,6 +10,9 @@
 #include "Engine/StaticMesh.h"
 #include "GameFramework/Character.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Components/AudioComponent.h"
+#include "Kismet/GameplayStatics.h"
+#include "Sound/SoundBase.h"
 #include "UObject/ConstructorHelpers.h"
 
 namespace AWGFX
@@ -543,11 +546,23 @@ void UAWGFXComponent::UpdateClones(float DeltaTime)
 
 // ------------------------------------------------------------------ effects
 
+void UAWGFXComponent::PlayFX(const TCHAR* Name, float Volume, float Pitch)
+{
+	const FString Path = FString::Printf(TEXT("/Game/FX/Audio/%s.%s"), Name, Name);
+	if (USoundBase* S = LoadObject<USoundBase>(nullptr, *Path))
+	{
+		UGameplayStatics::PlaySoundAtLocation(this, S, GetComponentLocation(), Volume,
+			Pitch * FMath::FRandRange(0.94f, 1.06f));
+	}
+}
+
 void UAWGFXComponent::OnAttackStarted(float Duration, bool bHeavy)
 {
 	TrailRemaining = Duration;
 	bHeavyAttack = bHeavy;
 	bLimbPosValid = false;
+	PlayFX(TEXT("whoosh_vent"), bHeavy ? 0.7f : 0.45f,
+		(FX.Element == EAWGElement::Water) ? 0.85f : 1.1f);
 }
 
 void UAWGFXComponent::OnAttackEnded()
@@ -618,6 +633,17 @@ void UAWGFXComponent::UpdateTrail(float DeltaTime)
 
 void UAWGFXComponent::OnPowerStarted(float Duration, bool bUltimate)
 {
+	// Water surges deep; the storm-panther announces itself with a roar.
+	if (FX.Element == EAWGElement::Wind && bUltimate)
+	{
+		PlayFX(TEXT("rugissement"), 1.0f, 1.0f);
+	}
+	else
+	{
+		PlayFX(TEXT("splash_eau"), 0.9f,
+			(FX.Element == EAWGElement::Water) ? 0.7f : 1.15f);
+	}
+
 	CoilRemaining = Duration;
 	CoilDuration = FMath::Max(0.2f, Duration);
 	bCoilUltimate = bUltimate;
@@ -693,6 +719,7 @@ void UAWGFXComponent::UpdateCoil(float DeltaTime)
 
 void UAWGFXComponent::OnDashStarted(float Duration)
 {
+	PlayFX(TEXT("whoosh_vent"), 0.55f, 1.25f);
 	DashRemaining = Duration;
 	CloneAccum = 0.f;
 	const FVector Base = GetComponentLocation();
@@ -707,6 +734,12 @@ void UAWGFXComponent::OnDashStarted(float Duration)
 void UAWGFXComponent::OnHitLanded(const FVector& WorldLocation)
 {
 	const bool bWater = (FX.Element == EAWGElement::Water);
+
+	PlayFX(TEXT("impact_coup"), 1.0f, 1.0f);
+	if (bWater)
+	{
+		PlayFX(TEXT("splash_eau"), 0.6f, 1.0f);
+	}
 
 	// Impact shell from the burst mesh, if the fighter has one.
 	if (FX.BurstMesh)
@@ -734,8 +767,33 @@ void UAWGFXComponent::OnHitLanded(const FVector& WorldLocation)
 	}
 }
 
+void UAWGFXComponent::SetHealAura(bool bOn)
+{
+	if (bHealAura == bOn)
+	{
+		return;
+	}
+	bHealAura = bOn;
+
+	if (bOn)
+	{
+		if (USoundBase* S = LoadObject<USoundBase>(nullptr,
+			TEXT("/Game/FX/Audio/aura_chakra.aura_chakra")))
+		{
+			AuraSound = UGameplayStatics::SpawnSoundAttached(S, this, NAME_None,
+				FVector::ZeroVector, EAttachLocation::KeepRelativeOffset, false, 0.7f);
+		}
+	}
+	else if (AuraSound)
+	{
+		AuraSound->FadeOut(0.4f, 0.f);
+		AuraSound = nullptr;
+	}
+}
+
 void UAWGFXComponent::SpawnSteamBurst(const FVector& WorldLocation, float Power)
 {
+	PlayFX(TEXT("vapeur_clash"), 0.9f, 1.0f);
 	// Water meeting wind: a pale, slow, rising cloud — visibly different from
 	// either element so the clash reads instantly.
 	const FLinearColor Steam(0.92f, 0.95f, 0.98f, 1.f);

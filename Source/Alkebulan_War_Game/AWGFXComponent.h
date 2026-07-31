@@ -12,6 +12,8 @@ class UMaterialInstanceDynamic;
 class UPoseableMeshComponent;
 class USkeletalMeshComponent;
 class USkeletalMesh;
+class UAudioComponent;
+class USoundBase;
 
 /** One live energy particle, backed by a pooled static mesh component. */
 USTRUCT()
@@ -97,7 +99,10 @@ public:
 	bool HasApparition() const { return FX.ApparitionSkel || FX.ApparitionMesh; }
 
 	/** African chakra aura: warm motes rising around the fighter while healing. */
-	void SetHealAura(bool bOn) { bHealAura = bOn; }
+	void SetHealAura(bool bOn);
+
+	/** Audio layer of the VFX rule: short procedural cues, spatialised. */
+	void PlayFX(const TCHAR* Name, float Volume = 1.f, float Pitch = 1.f);
 
 	/** Steam: water met wind. Called on both sides of a clash. */
 	void SpawnSteamBurst(const FVector& WorldLocation, float Power);
@@ -187,6 +192,9 @@ protected:
 	bool bAuraOn = false;
 	bool bGuardForm = false;
 	bool bHealAura = false;
+
+	/** Looping chakra hum while the heal aura channels. */
+	UPROPERTY() TObjectPtr<UAudioComponent> AuraSound = nullptr;
 	float HealAuraAccum = 0.f;
 	float AuraBlend = 0.f;
 	float AuraPulse = 0.f;
