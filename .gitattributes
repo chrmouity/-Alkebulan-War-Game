@@ -1,1 +1,10 @@
 Content/Fighters/MeyoV3/Anims/Combo/Meshy_AI_biped_Animation_Weapon_Combo_1_withSkin/SkeletalMeshes/Meshy_AI_biped_Animation_Weapon_Combo_1_withSkin.uasset filter=lfs diff=lfs merge=lfs -text
+/Content/Arena/Sailspire/Meshy_AI_Sailspire_Island_0525080709_texture.uasset filter=lfs diff=lfs merge=lfs -text
+/Content/Characters/Meshy_Characters/Meshy_AI_biped_Animation_Walking_withSkin.uasset filter=lfs diff=lfs merge=lfs -text
+/Content/Characters/Meshy_Characters/Meshy_AI_biped_Character_output.uasset filter=lfs diff=lfs merge=lfs -text
+/Content/Fighters/MeyoV2/blue+robe+character+3d+model/SkeletalMeshes/blue+robe+character+3d+model.uasset filter=lfs diff=lfs merge=lfs -text
+/Content/Fighters/MeyoV3/Anims/Slide/Meshy_AI_biped_Animation_slide_right_withSkin/SkeletalMeshes/Meshy_AI_biped_Animation_slide_right_withSkin.uasset filter=lfs diff=lfs merge=lfs -text
+/Content/Fighters/MeyoV3/Anims/SpinJump/Meshy_AI_biped_Animation_360_Power_Spin_Jump_withSkin/SkeletalMeshes/Meshy_AI_biped_Animation_360_Power_Spin_Jump_withSkin.uasset filter=lfs diff=lfs merge=lfs -text
+/Content/Fighters/MeyoV3/Anims/WaterDash/Meshy_AI_biped_Animation_Swim_Forward_withSkin/SkeletalMeshes/Meshy_AI_biped_Animation_Swim_Forward_withSkin.uasset filter=lfs diff=lfs merge=lfs -text
+/Content/Fighters/MeyoV3/Anims/WaterSurge/Meshy_AI_biped_Animation_swimming_to_edge_withSkin/SkeletalMeshes/Meshy_AI_biped_Animation_swimming_to_edge_withSkin.uasset filter=lfs diff=lfs merge=lfs -text
+/Content/Fighters/MeyoV3/Meshy_AI_biped_Character_output/SkeletalMeshes/Meshy_AI_biped_Character_output.uasset filter=lfs diff=lfs merge=lfs -text
