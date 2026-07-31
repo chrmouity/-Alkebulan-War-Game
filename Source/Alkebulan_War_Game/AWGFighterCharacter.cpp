@@ -252,10 +252,13 @@ void AAWGFighterCharacter::UpdateDuelCamera(float DeltaTime)
 		ToEnemy.Z = 0.f;
 		Desired = ToEnemy.SizeSquared() > 1.f ? ToEnemy.Rotation() : GetActorRotation();
 
-		// Pull back further when the fighters separate, for a wide duel frame
-		// that always keeps BOTH fighters and their powers on screen.
+		// Frame the DUEL, not just the opponent: the arm pivots toward the
+		// midpoint so the player stays big in the foreground and the enemy
+		// stays on screen, Storm-style.
+		SpringArm->TargetOffset = FMath::VInterpTo(SpringArm->TargetOffset,
+			ToEnemy * 0.35f + FVector(0.f, 0.f, 60.f), DeltaTime, 4.f);
 		const float Dist = FVector::Dist(GetActorLocation(), Opponent->GetActorLocation());
-		const float TargetArm = FMath::Clamp(780.f + Dist * 0.45f, 780.f, 1600.f);
+		const float TargetArm = FMath::Clamp(620.f + Dist * 0.42f, 620.f, 1400.f);
 		SpringArm->TargetArmLength = FMath::FInterpTo(SpringArm->TargetArmLength, TargetArm, DeltaTime, 3.f);
 	}
 	else
@@ -263,7 +266,7 @@ void AAWGFighterCharacter::UpdateDuelCamera(float DeltaTime)
 		Desired = GetActorRotation();
 	}
 	// Look down at the fighters so the camera clears the floor on slopes.
-	Desired.Pitch = -18.f;
+	Desired.Pitch = -14.f;
 
 	const FRotator Current = SpringArm->GetComponentRotation();
 	const FRotator NewRot = FMath::RInterpTo(Current, Desired, DeltaTime, 4.f);
