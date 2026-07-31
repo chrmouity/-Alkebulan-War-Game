@@ -764,9 +764,12 @@ void UAWGFXComponent::UpdateCoil(float DeltaTime)
 					FVector(-FMath::Sin(A), FMath::Cos(A), 0.f) * 380.f
 						+ FVector(0.f, 0.f, 60.f), 500.f, 720.f);
 			}
-			SpawnMote(Base + FVector(0.f, 0.f, FMath::FRandRange(-60.f, 160.f)),
-				FVector(0.55f, 0.035f, 0.035f), FVector(0.10f, 0.01f, 0.01f), 0.4f,
-				FX.Color * 1.2f, FVector::ZeroVector, 0.f, 900.f);
+			if (FMath::FRand() < 0.45f)
+			{
+				SpawnMote(Base + FVector(0.f, 0.f, FMath::FRandRange(-60.f, 160.f)),
+					FVector(0.38f, 0.03f, 0.03f), FVector(0.08f, 0.01f, 0.01f), 0.35f,
+					FX.Color * 0.75f, FVector::ZeroVector, 0.f, 900.f);
+			}
 		}
 	}
 }
