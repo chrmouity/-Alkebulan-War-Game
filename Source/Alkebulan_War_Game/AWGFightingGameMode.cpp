@@ -54,6 +54,10 @@ void AAWGFightingGameMode::BeginPlay()
 		Spawn1 = FTransform(FRotator::ZeroRotator, FVector(-350, 0, 140));
 		Spawn2 = FTransform(FRotator(0, 180, 0), FVector(350, 0, 140));
 	}
+	UE_LOG(LogAWG, Warning, TEXT("SPAWNS v3: S1=(%s) S2=(%s) starts_valides=%d"),
+		*Spawn1.GetLocation().ToCompactString(), *Spawn2.GetLocation().ToCompactString(),
+		Starts.Num());
+
 	// Face each other.
 	const FVector A = Spawn1.GetLocation(), B = Spawn2.GetLocation();
 	Spawn1.SetRotation(FRotationMatrix::MakeFromX((B - A).GetSafeNormal2D()).ToQuat());

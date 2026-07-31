@@ -555,6 +555,10 @@ void UAWGFXComponent::PlayFX(const TCHAR* Name, float Volume, float Pitch)
 		UGameplayStatics::PlaySoundAtLocation(this, S, GetComponentLocation(), Volume,
 			Pitch * FMath::FRandRange(0.94f, 1.06f));
 	}
+	else
+	{
+		UE_LOG(LogAWG, Warning, TEXT("SON introuvable: %s"), *Path);
+	}
 }
 
 void UAWGFXComponent::OnAttackStarted(float Duration, bool bHeavy)

@@ -152,8 +152,8 @@ void AAWGFighterCharacter::Tick(float DeltaTime)
 			SetActorLocation(FVector(Dir2D.X * R, Dir2D.Y * R, 220.f), false,
 				nullptr, ETeleportType::TeleportPhysics);
 			GetCharacterMovement()->Velocity = FVector::ZeroVector;
-			UE_LOG(LogAWG, Warning, TEXT("%s ramene dans l'arene (z=%.0f d=%.0f)"),
-				*GetName(), Loc.Z, FlatDist);
+			UE_LOG(LogAWG, Warning, TEXT("%s ramene dans l'arene depuis (%.0f %.0f %.0f)"),
+				*GetName(), Loc.X, Loc.Y, Loc.Z);
 		}
 	}
 
@@ -882,6 +882,9 @@ void AAWGFighterCharacter::ResetForRound(const FTransform& SpawnTransform)
 	GetCharacterMovement()->SetMovementMode(MOVE_Walking);
 	SetActorTransform(SpawnTransform);
 	GetCharacterMovement()->StopMovementImmediately();
+	UE_LOG(LogAWG, Warning, TEXT("%s ResetForRound: demande (%s) -> reel (%s)"),
+		*GetName(), *SpawnTransform.GetLocation().ToCompactString(),
+		*GetActorLocation().ToCompactString());
 	CurrentAnim = nullptr;
 	UpdateLocomotionAnim();
 }
