@@ -135,6 +135,25 @@ void AAWGFighterCharacter::Tick(float DeltaTime)
 		return;
 	}
 
+	// Safety net: no fighter may ever leave the arena. A knockback that finds a
+	// collision hole or clips past the terrain gets snapped back to the sand
+	// instead of falling out of the world and "disappearing".
+	{
+		const FVector Loc = GetActorLocation();
+		const float FlatDist = FVector2D(Loc.X, Loc.Y).Size();
+		if (Loc.Z < -400.f || FlatDist > 2600.f)
+		{
+			const FVector2D Dir2D = (FlatDist > 1.f)
+				? FVector2D(Loc.X, Loc.Y) / FlatDist : FVector2D(1.f, 0.f);
+			const float R = FMath::Min(FlatDist, 2200.f);
+			SetActorLocation(FVector(Dir2D.X * R, Dir2D.Y * R, 220.f), false,
+				nullptr, ETeleportType::TeleportPhysics);
+			GetCharacterMovement()->Velocity = FVector::ZeroVector;
+			UE_LOG(LogAWG, Warning, TEXT("%s ramene dans l'arene (z=%.0f d=%.0f)"),
+				*GetName(), Loc.Z, FlatDist);
+		}
+	}
+
 	// Chakra regen
 	if (Def)
 	{

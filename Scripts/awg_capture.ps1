@@ -42,10 +42,16 @@ Start-Sleep -Seconds 2
 [WY]::keybd_event(0x20, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 80
 [WY]::keybd_event(0x20, 0, 2, [UIntPtr]::Zero)
 Start-Sleep -Seconds 4
-# power chain
-[WY]::keybd_event(0x4C, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 80
-[WY]::keybd_event(0x4C, 0, 2, [UIntPtr]::Zero)
-Start-Sleep -Milliseconds 800
+# physical string (G x3) then the full power chain (L x4)
+foreach ($k in 0x47,0x47,0x47) {
+  [WY]::keybd_event($k, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 70
+  [WY]::keybd_event($k, 0, 2, [UIntPtr]::Zero); Start-Sleep -Milliseconds 350
+}
+Start-Sleep -Milliseconds 700
+foreach ($k in 0x4C,0x4C,0x4C,0x4C) {
+  [WY]::keybd_event($k, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 70
+  [WY]::keybd_event($k, 0, 2, [UIntPtr]::Zero); Start-Sleep -Milliseconds 550
+}
 $w = $brect.Right - $brect.Left; $h2 = $brect.Bottom - $brect.Top
 $bmp = New-Object System.Drawing.Bitmap($w, $h2)
 $g = [System.Drawing.Graphics]::FromImage($bmp)

@@ -70,14 +70,21 @@ def mk(name, anim, dmg, chakra=0.0, hit=(0.22, 0.50), rng=250.0, knock=(200.0, 5
 # Per-fighter recipe: which of their clips fills which slot.
 RECIPES = {
     "DA_Fighter_Meyo": {
-        # [L] water-laced strings: a surge, then the sea-dragon spin
+        # [L] her REAL martial moves, water-laced: each strike is one of Meyo's
+        # authored combat animations, the element rides on top of the blow.
         "power": [
-            ("VagueDeau", ("WaterSurge", "Combo"), 12.0, dict(proj=0.30, hit=(0.20, 0.45),
-                                                              knock=(300.0, 90.0), shake=1.2)),
-            ("SpiraleDeau", ("Combo",), 14.0, dict(hit=(0.34, 0.52), knock=(420.0, 160.0))),
-            ("DragonMontant", ("SpinJump", "WaterDash"), 22.0, dict(hit=(0.28, 0.62), rng=310.0,
+            ("FrappeVague", ("DoubleFrappe", "Combo"), 12.0, dict(proj=0.30, hit=(0.16, 0.40),
+                                                                  knock=(300.0, 90.0), shake=1.2)),
+            ("PaumeTorrent", ("PaumeDouce", "Combo"), 14.0, dict(proj=0.42, hit=(0.30, 0.52),
+                                                                 knock=(420.0, 160.0))),
+            ("PiedDuCourant", ("CoupPiedTournant", "Combo"), 16.0, dict(hit=(0.30, 0.55),
+                                                                        knock=(520.0, 220.0),
+                                                                        shake=1.6)),
+            ("DragonMontant", ("SpinJump", "WaterDash"), 24.0, dict(proj=0.32, hit=(0.28, 0.62),
+                                                                    rng=310.0,
                                                                     knock=(1000.0, 500.0),
-                                                                    stun=0.9, shake=2.0)),
+                                                                    stun=0.9, shake=2.0,
+                                                                    launch=True)),
         ],
         # [Y] pure physical finisher, no chakra at all
         "fatal": [
