@@ -38,10 +38,12 @@ AAWGFighterCharacter::AAWGFighterCharacter()
 	SpringArm->bInheritRoll = false;
 	SpringArm->bEnableCameraLag = true;
 	SpringArm->CameraLagSpeed = 8.f;
+	SpringArm->TargetArmLength = 780.f;
 	// Keep the probe on so the camera never ends up inside arena geometry, but
 	// keep it thin so ordinary props barely disturb the duel framing.
-	SpringArm->bDoCollisionTest = true;
-	SpringArm->ProbeSize = 10.f;
+	// A fighting camera NEVER collides: dunes, palms or the invisible arena
+	// walls would crush the arm against the player and blind the duel.
+	SpringArm->bDoCollisionTest = false;
 
 	Camera = CreateDefaultSubobject<UCameraComponent>(TEXT("Camera"));
 	Camera->SetupAttachment(SpringArm);
@@ -247,9 +249,10 @@ void AAWGFighterCharacter::UpdateDuelCamera(float DeltaTime)
 		ToEnemy.Z = 0.f;
 		Desired = ToEnemy.SizeSquared() > 1.f ? ToEnemy.Rotation() : GetActorRotation();
 
-		// Pull back further when the fighters separate, for a wide duel frame.
+		// Pull back further when the fighters separate, for a wide duel frame
+		// that always keeps BOTH fighters and their powers on screen.
 		const float Dist = FVector::Dist(GetActorLocation(), Opponent->GetActorLocation());
-		const float TargetArm = FMath::Clamp(650.f + Dist * 0.35f, 650.f, 1300.f);
+		const float TargetArm = FMath::Clamp(780.f + Dist * 0.45f, 780.f, 1600.f);
 		SpringArm->TargetArmLength = FMath::FInterpTo(SpringArm->TargetArmLength, TargetArm, DeltaTime, 3.f);
 	}
 	else
