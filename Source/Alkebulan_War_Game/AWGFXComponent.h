@@ -198,6 +198,7 @@ protected:
 	float HealAuraAccum = 0.f;
 	float AuraBlend = 0.f;
 	float AuraPulse = 0.f;
+	float GroundFXAccum = 0.f;
 
 	// --- helpers ---
 	USkeletalMeshComponent* GetOwnerMesh() const;

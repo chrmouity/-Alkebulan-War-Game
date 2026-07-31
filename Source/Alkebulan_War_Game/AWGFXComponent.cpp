@@ -60,6 +60,7 @@ UMaterialInterface* UAWGFXComponent::LoadEnergyMaterial()
 	// Authored by the asset pipeline; falls back to an engine material so the
 	// effects still show (untinted) if the pipeline has not run yet.
 	static const TCHAR* Paths[] = {
+		TEXT("/Game/FX/Materials/M_AWG_EnergyLitV2.M_AWG_EnergyLitV2"),
 		TEXT("/Game/FX/Materials/M_AWG_EnergyLit.M_AWG_EnergyLit"),
 		TEXT("/Game/FX/Materials/M_AWG_EnergyV3.M_AWG_EnergyV3"),
 		TEXT("/Game/FX/Materials/M_AWG_EnergyV2.M_AWG_EnergyV2"),
@@ -714,6 +715,59 @@ void UAWGFXComponent::UpdateCoil(float DeltaTime)
 			FMath::Sin(FMath::DegreesToRadians(A)) * R, H);
 		const float Sz = (bCoilUltimate ? 0.24f : 0.17f) * (1.f - i * 0.12f);
 		SpawnMote(P, FVector(Sz), FVector(Sz * 0.3f), 0.28f, FX.Color);
+	}
+
+	// Ground interaction: a live power disturbs the arena floor beneath it.
+	GroundFXAccum += DeltaTime;
+	if (GroundFXAccum >= 0.10f)
+	{
+		GroundFXAccum = 0.f;
+		const FVector Feet = Base - FVector(0.f, 0.f, 88.f);
+		if (FX.Element == EAWGElement::Water)
+		{
+			// Splash ring skimming outward, plus a low creeping water mist.
+			for (int32 i = 0; i < 3; ++i)
+			{
+				const float A = FMath::FRandRange(0.f, 2.f * PI);
+				const FVector Dir(FMath::Cos(A), FMath::Sin(A), 0.f);
+				SpawnMote(Feet + Dir * FMath::FRandRange(60.f, 130.f),
+					FVector(0.09f), FVector(0.02f), 0.5f, FX.Color * 1.15f,
+					Dir * 260.f + FVector(0.f, 0.f, FMath::FRandRange(120.f, 300.f)),
+					900.f);
+			}
+			SpawnMote(Feet + FVector(FMath::FRandRange(-90.f, 90.f),
+					FMath::FRandRange(-90.f, 90.f), 12.f),
+				FVector(0.5f, 0.5f, 0.10f), FVector(1.4f, 1.4f, 0.16f), 0.9f,
+				FLinearColor(0.75f, 0.85f, 0.95f, 1.f) * 0.45f,
+				FVector(0.f, 0.f, 30.f));
+		}
+		else
+		{
+			// Sand whipped off the ground, torn leaves and thin air filaments
+			// caught in the swirl — the violence of the wind made visible.
+			const float A0 = FMath::DegreesToRadians(CoilAngle);
+			for (int32 i = 0; i < 2; ++i)
+			{
+				const float A = A0 + i * PI;
+				const FVector Tangent(-FMath::Sin(A), FMath::Cos(A), 0.f);
+				SpawnMote(Feet + FVector(FMath::Cos(A), FMath::Sin(A), 0.f) * 150.f,
+					FVector(0.07f), FVector(0.16f), 0.6f,
+					FLinearColor(0.55f, 0.48f, 0.34f, 1.f),
+					Tangent * 420.f + FVector(0.f, 0.f, 160.f), 300.f, 200.f);
+			}
+			if (FMath::FRand() < 0.6f)
+			{
+				const float A = FMath::FRandRange(0.f, 2.f * PI);
+				SpawnMote(Feet + FVector(0.f, 0.f, FMath::FRandRange(40.f, 200.f)),
+					FVector(0.10f, 0.05f, 0.008f), FVector(0.06f, 0.03f, 0.005f), 1.1f,
+					FLinearColor(0.10f, 0.32f, 0.12f, 1.f),
+					FVector(-FMath::Sin(A), FMath::Cos(A), 0.f) * 380.f
+						+ FVector(0.f, 0.f, 60.f), 500.f, 720.f);
+			}
+			SpawnMote(Base + FVector(0.f, 0.f, FMath::FRandRange(-60.f, 160.f)),
+				FVector(0.55f, 0.035f, 0.035f), FVector(0.10f, 0.01f, 0.01f), 0.4f,
+				FX.Color * 1.2f, FVector::ZeroVector, 0.f, 900.f);
+		}
 	}
 }
 
