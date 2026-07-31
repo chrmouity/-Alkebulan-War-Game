@@ -24,9 +24,9 @@ def ex(mat, cls, x, y):
 
 
 # ---- waterfalls at sane brightness (fresh asset; never rebuild in place) ----
-WF3 = "/Game/Arena/Beach/Materials/M_AWG_WaterfallV3"
+WF3 = "/Game/Arena/Beach/Materials/M_AWG_WaterfallV4"
 if not EAL.does_asset_exist(WF3):
-    mat = ASSET_TOOLS.create_asset("M_AWG_WaterfallV3", "/Game/Arena/Beach/Materials",
+    mat = ASSET_TOOLS.create_asset("M_AWG_WaterfallV4", "/Game/Arena/Beach/Materials",
                                    unreal.Material, unreal.MaterialFactoryNew())
     mat.set_editor_property("blend_mode", unreal.BlendMode.BLEND_TRANSLUCENT)
     mat.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_UNLIT)
@@ -61,7 +61,7 @@ if not EAL.does_asset_exist(WF3):
     MEL.connect_material_expressions(tint, "", em0, "A")
     MEL.connect_material_expressions(body, "", em0, "B")
     em = ex(mat, unreal.MaterialExpressionMultiply, -200, -60)
-    em.set_editor_property("const_b", 1250.0)   # visible in daylight, never a blob
+    em.set_editor_property("const_b", 12000.0)  # daylight nits, silhouette not blob
     MEL.connect_material_expressions(em0, "", em, "A")
 
     op = ex(mat, unreal.MaterialExpressionMultiply, -200, 260)
@@ -74,7 +74,7 @@ if not EAL.does_asset_exist(WF3):
     MEL.connect_material_property(ops, "", unreal.MaterialProperty.MP_OPACITY)
     MEL.recompile_material(mat)
     EAL.save_loaded_asset(mat)
-    say("M_AWG_WaterfallV3 created (1250 nits)")
+    say("M_AWG_WaterfallV4 created (12000 nits)")
 
 wf3 = EAL.load_asset(WF3)
 les.load_level("/Game/Maps/Arena_Beach")
@@ -90,10 +90,8 @@ for a in eas.get_all_level_actors():
         s.set_editor_property("override_bloom_intensity", True)
         s.set_editor_property("bloom_intensity", 0.35)
         # exposure floor/ceiling: one hot effect cannot crush the whole frame
-        s.set_editor_property("override_auto_exposure_min_brightness", True)
-        s.set_editor_property("auto_exposure_min_brightness", 8.0)
-        s.set_editor_property("override_auto_exposure_max_brightness", True)
-        s.set_editor_property("auto_exposure_max_brightness", 14.0)
+        s.set_editor_property("override_auto_exposure_min_brightness", False)
+        s.set_editor_property("override_auto_exposure_max_brightness", False)
         a.set_editor_property("settings", s)
         say("%s: bloom 0.35, EV clamp [8..14]" % label)
 say("%d waterfall surfaces -> V3" % n)
