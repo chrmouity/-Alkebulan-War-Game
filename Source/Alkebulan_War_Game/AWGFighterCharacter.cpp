@@ -79,6 +79,10 @@ void AAWGFighterCharacter::InitFighter(UAWGFighterDef* InDef)
 		GetMesh()->SetRelativeLocation(FVector(0.f, 0.f, Def->MeshZOffset));
 		GetMesh()->SetRelativeRotation(FRotator(0.f, Def->MeshYawOffset, 0.f));
 		GetMesh()->SetRelativeScale3D(FVector(Def->MeshScale));
+		// Meshy meshes with tiny native units (Meyo: rawH 1.7 scaled x105) keep
+		// ref-pose culling bounds far smaller than their animated body — the
+		// renderer then culls the fighter MID-MOVE and she "vanishes randomly".
+		GetMesh()->SetBoundsScale(6.f);
 	}
 	GetCharacterMovement()->MaxWalkSpeed = Def->RunSpeed;
 
