@@ -143,7 +143,9 @@ void AAWGFighterCharacter::Tick(float DeltaTime)
 	{
 		const FVector Loc = GetActorLocation();
 		const float FlatDist = FVector2D(Loc.X, Loc.Y).Size();
-		if (Loc.Z < -400.f || FlatDist > 2600.f)
+		// Void net only: the invisible walls own the horizontal bound, and a
+		// horizontal recall would fight any leftover level scripting.
+		if (Loc.Z < -400.f)
 		{
 			const FVector2D Dir2D = (FlatDist > 1.f)
 				? FVector2D(Loc.X, Loc.Y) / FlatDist : FVector2D(1.f, 0.f);
