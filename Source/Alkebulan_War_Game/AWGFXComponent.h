@@ -145,6 +145,8 @@ protected:
 	UPROPERTY() FAWGElementFX FX;
 
 	UPROPERTY() TObjectPtr<UStaticMesh> SphereMesh = nullptr;
+	/** Flat card for Storm-style splash shards (billboarded in UpdateMotes). */
+	UPROPERTY() TObjectPtr<UStaticMesh> PlaneMesh = nullptr;
 	UPROPERTY() TObjectPtr<UMaterialInterface> EnergyMaterial = nullptr;
 
 	UPROPERTY() TArray<FAWGMote> Motes;

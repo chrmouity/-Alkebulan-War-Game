@@ -84,6 +84,7 @@ UMaterialInterface* UAWGFXComponent::LoadCreatureMaterial()
 	// V2 samples the authored texture pack (flow streaks, foam bands, caustics,
 	// wind ribbons) — crisp AAA shapes instead of soft runtime noise.
 	static const TCHAR* Paths[] = {
+		TEXT("/Game/FX/Materials/M_AWG_ToonFXV1.M_AWG_ToonFXV1"),
 		TEXT("/Game/FX/Materials/M_AWG_CreatureV2.M_AWG_CreatureV2"),
 		TEXT("/Game/FX/Materials/M_AWG_CreatureV1.M_AWG_CreatureV1"),
 	};
@@ -107,6 +108,11 @@ UAWGFXComponent::UAWGFXComponent()
 	if (Sphere.Succeeded())
 	{
 		SphereMesh = Sphere.Object;
+	}
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> Plane(TEXT("/Engine/BasicShapes/Plane.Plane"));
+	if (Plane.Succeeded())
+	{
+		PlaneMesh = Plane.Object;
 	}
 }
 
@@ -258,6 +264,22 @@ void UAWGFXComponent::ApplyEnergySkin(UMeshComponent* Comp, UMaterialInterface* 
 	// Large surfaces at full emissive read as white blobs in daylight;
 	// only the small droplets earn the hot values.
 	OutMID->SetScalarParameterValue(TEXT("EmissiveNits"), EmissiveNits);
+
+	// Storm-style pattern per element: scalloped water bands stream down the
+	// serpent, calligraphic ribbon strokes race around the storm-cat.
+	{
+		const TCHAR* PatPath = bWater
+			? TEXT("/Game/FX/Textures/T_ZigzagScroll.T_ZigzagScroll")
+			: TEXT("/Game/FX/Textures/T_RibbonStrokes.T_RibbonStrokes");
+		if (UTexture2D* Pat = LoadObject<UTexture2D>(nullptr, PatPath))
+		{
+			OutMID->SetTextureParameterValue(TEXT("PatternTex"), Pat);
+		}
+		OutMID->SetVectorParameterValue(TEXT("AccentColor"),
+			FLinearColor(0.97f, 0.99f, 1.f, 1.f));
+		// toon flats sit at scene brightness, never above it
+		OutMID->SetScalarParameterValue(TEXT("UVTile"), 1.0f);
+	}
 	if (Base)
 	{
 		OutMID->SetTextureParameterValue(TEXT("BaseTex"), Base);
@@ -448,6 +470,19 @@ void UAWGFXComponent::SpawnMote(const FVector& Loc, const FVector& StartScale, c
 		M->MID->SetScalarParameterValue(TEXT("Refract"), FX.Element == EAWGElement::Water ? 0.55f : 0.10f);
 		M->MID->SetScalarParameterValue(TEXT("Opacity"), 1.f);
 		M->MID->SetScalarParameterValue(TEXT("EmissiveNits"), 260.f);
+
+		// Flat splash shard, Storm-style: a torn card, not a glowing ball.
+		if (Override && Override == PlaneMesh.Get())
+		{
+			if (UTexture2D* Flake = LoadObject<UTexture2D>(nullptr,
+				TEXT("/Game/FX/Textures/T_FlakeAtlas.T_FlakeAtlas")))
+			{
+				M->MID->SetTextureParameterValue(TEXT("PatternTex"), Flake);
+			}
+			M->MID->SetScalarParameterValue(TEXT("UVTile"), 0.5f);
+			M->MID->SetScalarParameterValue(TEXT("FlowSpeed"), 0.f); // shard, frozen shape
+			M->MID->SetScalarParameterValue(TEXT("EmissiveNits"), 1400.f);
+		}
 	}
 }
 
@@ -853,6 +888,20 @@ void UAWGFXComponent::OnHitLanded(const FVector& WorldLocation)
 	if (bWater)
 	{
 		PlayFX(TEXT("splash_eau"), 0.6f, 1.0f);
+	}
+
+	// Storm-style burst: flat torn shards thrown out of the impact, each one a
+	// readable card — the reference splashes are SHAPES, never dust.
+	const FLinearColor ShardCol = bWater
+		? FLinearColor(0.72f, 0.88f, 1.f, 1.f) : FLinearColor(0.95f, 0.97f, 1.f, 1.f);
+	for (int32 i = 0; i < 7; ++i)
+	{
+		const float A = FMath::FRandRange(0.f, 2.f * PI);
+		const FVector Dir(FMath::Cos(A), FMath::Sin(A), FMath::FRandRange(0.4f, 1.2f));
+		SpawnMote(WorldLocation + FVector(0, 0, 10.f),
+			FVector(FMath::FRandRange(0.22f, 0.42f)), FVector(0.06f), 0.55f, ShardCol,
+			Dir.GetSafeNormal() * FMath::FRandRange(260.f, 520.f), 780.f,
+			FMath::FRandRange(300.f, 900.f), PlaneMesh.Get());
 	}
 
 	// Impact shell from the burst mesh, if the fighter has one.

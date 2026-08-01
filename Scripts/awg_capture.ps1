@@ -16,6 +16,13 @@ public class WY {
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int n);
   [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
+  [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr hwnd, IntPtr hdc, uint flags);
+  [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hWnd, uint msg, UIntPtr wParam, IntPtr lParam);
+  public static void Key(IntPtr h, byte vk, int downMs) {
+    PostMessage(h, 0x0100, (UIntPtr)vk, IntPtr.Zero);
+    System.Threading.Thread.Sleep(downMs);
+    PostMessage(h, 0x0101, (UIntPtr)vk, IntPtr.Zero);
+  }
   public struct RECT { public int Left, Top, Right, Bottom; }
   public static List<IntPtr> Found = new List<IntPtr>();
   public static uint TargetPid;
@@ -38,26 +45,23 @@ if (-not $best) { Write-Output 'no window'; exit 1 }
 [WY]::SetWindowPos($best, [IntPtr](-1), 0, 0, 0, 0, 0x0043) | Out-Null
 [WY]::SetForegroundWindow($best) | Out-Null
 Start-Sleep -Seconds 2
-# confirm roster
-[WY]::keybd_event(0x20, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 80
-[WY]::keybd_event(0x20, 0, 2, [UIntPtr]::Zero)
+# confirm roster (PostMessage: reaches the game even without OS focus)
+[WY]::Key($best, 0x20, 80)
 Start-Sleep -Seconds 4
 # build chakra with a physical string, then run the FULL power chain twice so
 # the L finisher (the cinematic ultimate) actually fires during the burst
-foreach ($k in 0x47,0x47,0x47) {
-  [WY]::keybd_event($k, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 70
-  [WY]::keybd_event($k, 0, 2, [UIntPtr]::Zero); Start-Sleep -Milliseconds 350
-}
+foreach ($k in 0x47,0x47,0x47) { [WY]::Key($best, $k, 70); Start-Sleep -Milliseconds 350 }
 Start-Sleep -Milliseconds 700
-foreach ($k in 0x4C,0x4C,0x4C,0x4C,0x4C,0x4C,0x4C,0x4C) {
-  [WY]::keybd_event($k, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 70
-  [WY]::keybd_event($k, 0, 2, [UIntPtr]::Zero); Start-Sleep -Milliseconds 480
-}
+foreach ($k in 0x4C,0x4C,0x4C,0x4C,0x4C,0x4C,0x4C,0x4C) { [WY]::Key($best, $k, 70); Start-Sleep -Milliseconds 480 }
 $w = $brect.Right - $brect.Left; $h2 = $brect.Bottom - $brect.Top
 $bmp = New-Object System.Drawing.Bitmap($w, $h2)
 $g = [System.Drawing.Graphics]::FromImage($bmp)
 foreach ($i in 1..$Shots) {
-  $g.CopyFromScreen($brect.Left, $brect.Top, 0, 0, (New-Object System.Drawing.Size($w, $h2)))
+  # PrintWindow(PW_CLIENTONLY|PW_RENDERFULLCONTENT): captures the window's own
+  # pixels even when another app covers it or focus stealing is denied.
+  $hdc = $g.GetHdc()
+  [WY]::PrintWindow($best, $hdc, 3) | Out-Null
+  $g.ReleaseHdc($hdc)
   $bmp.Save((Join-Path $OutDir ($Prefix + '_' + $i + '.png')), [System.Drawing.Imaging.ImageFormat]::Png)
   Start-Sleep -Milliseconds 800
 }
