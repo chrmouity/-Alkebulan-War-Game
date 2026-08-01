@@ -95,7 +95,7 @@ void AAWGProjectile::BeginPlay()
 		MID = UMaterialInstanceDynamic::Create(Base, this);
 		MID->SetVectorParameterValue(TEXT("Color"), FX.Color);
 		MID->SetScalarParameterValue(TEXT("Opacity"), 1.f);
-		MID->SetScalarParameterValue(TEXT("EmissiveNits"), 220.f);
+		MID->SetScalarParameterValue(TEXT("EmissiveNits"), 7200.f);
 		for (int32 i = 0; i < MeshComp->GetNumMaterials(); ++i)
 		{
 			MeshComp->SetMaterial(i, MID);
