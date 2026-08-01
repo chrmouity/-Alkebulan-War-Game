@@ -1,4 +1,5 @@
 #include "AWGUltimateBeast.h"
+#include "AWGCameraShake.h"
 #include "AWGFighterCharacter.h"
 #include "AWGFXComponent.h"
 #include "Alkebulan_War_Game.h"
