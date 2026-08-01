@@ -90,7 +90,7 @@ void AAWGUltimateBeast::InitBeast(AAWGFighterCharacter* InCaster, AAWGFighterCha
 		// dark core; a sand-grey storm whose flesh keeps tearing open.
 		MID->SetVectorParameterValue(TEXT("Color"), bWater
 			? FX.Color : FLinearColor(0.35f, 0.38f, 0.42f, 1.f));
-		MID->SetScalarParameterValue(TEXT("Opacity"), bWater ? 0.9f : 0.6f);
+		MID->SetScalarParameterValue(TEXT("Opacity"), bWater ? 0.92f : 0.85f);
 		MID->SetScalarParameterValue(TEXT("FlowSpeed"), bWater ? 1.1f : 3.2f);
 		MID->SetScalarParameterValue(TEXT("Foam"), bWater ? 1.f : 0.4f);
 		MID->SetScalarParameterValue(TEXT("EmissiveNits"), bWater ? 60.f : 80.f);
@@ -295,9 +295,9 @@ void AAWGUltimateBeast::Tick(float DeltaTime)
 		MID->SetScalarParameterValue(TEXT("Opacity"), Opacity);
 		if (!bWater)
 		{
-			// the storm's core rips open and reforms as it hunts
+			// surface shiver only: the feline silhouette must never cloud over
 			MID->SetScalarParameterValue(TEXT("Dissolve"),
-				0.14f + 0.24f * (0.5f + 0.5f * FMath::Sin(GetGameTimeSinceCreation() * 2.3f)));
+				0.04f + 0.08f * (0.5f + 0.5f * FMath::Sin(GetGameTimeSinceCreation() * 2.3f)));
 		}
 	}
 	if (Glow)

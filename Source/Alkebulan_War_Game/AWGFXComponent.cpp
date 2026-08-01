@@ -320,12 +320,12 @@ USkeletalMeshComponent* UAWGFXComponent::MakeAnimatedVisual(USkeletalMesh* Mesh,
 		UMaterialInstanceDynamic* SM = UMaterialInstanceDynamic::Create(CM, this);
 		SM->SetVectorParameterValue(TEXT("Color"), bWater
 			? FLinearColor(0.65f, 0.85f, 1.f, 1.f) : FLinearColor(0.55f, 0.56f, 0.55f, 1.f));
-		SM->SetScalarParameterValue(TEXT("Opacity"), 0.18f);
+		SM->SetScalarParameterValue(TEXT("Opacity"), 0.12f);
 		SM->SetScalarParameterValue(TEXT("FlowSpeed"), FlowSpeed * 3.f);
-		SM->SetScalarParameterValue(TEXT("Foam"), 1.5f);
-		SM->SetScalarParameterValue(TEXT("EmissiveNits"), 30.f);
+		SM->SetScalarParameterValue(TEXT("Foam"), 1.2f);
+		SM->SetScalarParameterValue(TEXT("EmissiveNits"), 25.f);
 		SM->SetScalarParameterValue(TEXT("TexAmount"), 0.f);
-		SM->SetScalarParameterValue(TEXT("Dissolve"), 0.35f);
+		SM->SetScalarParameterValue(TEXT("Dissolve"), 0.30f);
 		for (int32 i = 0; i < Shell->GetNumMaterials(); ++i)
 		{
 			Shell->SetMaterial(i, SM);
@@ -972,12 +972,12 @@ void UAWGFXComponent::UpdateAura(float DeltaTime)
 	}
 	AuraPulse += DeltaTime;
 
-	// The storm-panther's flesh keeps tearing open into ragged wind streams and
-	// closing again; living water never dissolves, it churns.
+	// The creature's BODY must stay readable at every instant — the storm only
+	// shivers at the surface, it never erodes the silhouette into a cloud.
 	if (ApparitionMID && FX.Element == EAWGElement::Wind)
 	{
 		ApparitionMID->SetScalarParameterValue(TEXT("Dissolve"),
-			0.16f + 0.22f * (0.5f + 0.5f * FMath::Sin(AuraPulse * 1.9f)));
+			0.04f + 0.08f * (0.5f + 0.5f * FMath::Sin(AuraPulse * 1.9f)));
 	}
 
 	if (USceneComponent* Appar = ApparitionVisual())
@@ -1064,7 +1064,7 @@ void UAWGFXComponent::UpdateAura(float DeltaTime)
 			Appar->SetWorldScale3D(FVector(BaseScale * AuraBlend * Breathe));
 			if (ApparitionMID)
 			{
-				ApparitionMID->SetScalarParameterValue(TEXT("Opacity"), AuraBlend * (0.55f + 0.25f * Strike));
+				ApparitionMID->SetScalarParameterValue(TEXT("Opacity"), AuraBlend * (0.85f + 0.10f * Strike));
 			}
 
 			// secondary life: water drips off the swimming body; the panther's
