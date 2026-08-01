@@ -121,6 +121,34 @@ void UAWGFXComponent::BeginPlay()
 	Super::BeginPlay();
 	EnergyMaterial = LoadEnergyMaterial();
 	LastLimbPos.SetNumZeroed(AWGFX::NumLimbs);
+	CroissantMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/FX/Cards/SM_Croissant.SM_Croissant"));
+	ArcSheetMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/FX/Cards/SM_ArcSheet.SM_ArcSheet"));
+	EtoileMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/FX/Cards/SM_Etoile.SM_Etoile"));
+}
+
+void UAWGFXComponent::SpawnCard(const FVector& Loc, const FRotator& Rot,
+	const FVector& StartScale, const FVector& EndScale, float Life,
+	const FLinearColor& Color, UStaticMesh* Mesh, const FVector& Velocity, float SpinRate)
+{
+	FAWGMote* M = SpawnMote(Loc, StartScale, EndScale, Life, Color, Velocity, 0.f,
+		SpinRate, Mesh ? Mesh : PlaneMesh.Get());
+	if (!M || !M->Comp)
+	{
+		return;
+	}
+	M->Comp->SetWorldRotation(Rot);
+	if (M->MID)
+	{
+		// solid Storm shape: the card silhouette carries the read
+		if (UTexture2D* Foam = LoadObject<UTexture2D>(nullptr,
+			TEXT("/Game/FX/Textures/T_FoamShapes.T_FoamShapes")))
+		{
+			M->MID->SetTextureParameterValue(TEXT("PatternTex"), Foam);
+		}
+		M->MID->SetScalarParameterValue(TEXT("UVTile"), 0.30f);
+		M->MID->SetScalarParameterValue(TEXT("FlowSpeed"), 0.f);
+		M->MID->SetScalarParameterValue(TEXT("EmissiveNits"), 1500.f);
+	}
 }
 
 void UAWGFXComponent::Configure(const FAWGElementFX& InFX)
@@ -439,14 +467,14 @@ FAWGMote* UAWGFXComponent::AcquireMote()
 	return &Motes.Last();
 }
 
-void UAWGFXComponent::SpawnMote(const FVector& Loc, const FVector& StartScale, const FVector& EndScale,
+FAWGMote* UAWGFXComponent::SpawnMote(const FVector& Loc, const FVector& StartScale, const FVector& EndScale,
 	float Life, const FLinearColor& Color, const FVector& Velocity, float Gravity,
 	float SpinRate, UStaticMesh* Override)
 {
 	FAWGMote* M = AcquireMote();
 	if (!M || !M->Comp)
 	{
-		return;
+		return nullptr;
 	}
 	M->Comp->SetStaticMesh(Override ? Override : SphereMesh.Get());
 	M->Age = 0.f;
@@ -484,6 +512,7 @@ void UAWGFXComponent::SpawnMote(const FVector& Loc, const FVector& StartScale, c
 			M->MID->SetScalarParameterValue(TEXT("EmissiveNits"), 1400.f);
 		}
 	}
+	return M;
 }
 
 void UAWGFXComponent::UpdateMotes(float DeltaTime)
@@ -656,6 +685,22 @@ void UAWGFXComponent::OnAttackStarted(float Duration, bool bHeavy)
 	bLimbPosValid = false;
 	PlayFX(TEXT("whoosh_vent"), bHeavy ? 0.7f : 0.45f,
 		(FX.Element == EAWGElement::Water) ? 0.85f : 1.1f);
+
+	// Slash sweep sheet: every committed swing paints a white arc in the air,
+	// lying in the swing plane — the signature stroke of the references.
+	if (AActor* Own = GetOwner())
+	{
+		const FVector Fwd = Own->GetActorForwardVector();
+		const FVector Side = Own->GetActorRightVector();
+		const FRotator SwingRot = FRotationMatrix::MakeFromZX(
+			Side * (FMath::RandBool() ? 1.f : -1.f), Fwd).Rotator();
+		const FLinearColor ArcCol = (FX.Element == EAWGElement::Water)
+			? FLinearColor(0.55f, 0.80f, 1.f, 1.f) : FLinearColor(0.96f, 0.98f, 1.f, 1.f);
+		SpawnCard(Own->GetActorLocation() + Fwd * 95.f + FVector(0, 0, 40.f),
+			SwingRot, FVector(bHeavy ? 1.6f : 1.1f), FVector(bHeavy ? 3.0f : 2.0f),
+			0.26f, ArcCol, ArcSheetMesh.Get(), Fwd * 160.f,
+			FMath::FRandRange(-160.f, 160.f));
+	}
 }
 
 void UAWGFXComponent::OnAttackEnded()
@@ -902,6 +947,38 @@ void UAWGFXComponent::OnHitLanded(const FVector& WorldLocation)
 			FVector(FMath::FRandRange(0.22f, 0.42f)), FVector(0.06f), 0.55f, ShardCol,
 			Dir.GetSafeNormal() * FMath::FRandRange(260.f, 520.f), 780.f,
 			FMath::FRandRange(300.f, 900.f), PlaneMesh.Get());
+	}
+
+	// Radial impact star flashed at the camera + a ring of sparkle dots — the
+	// reference impact grammar, present on every landed hit.
+	FRotator FaceCam(0.f, 0.f, 0.f);
+	if (const APlayerController* PC = GetWorld()->GetFirstPlayerController())
+	{
+		if (PC->PlayerCameraManager)
+		{
+			const FVector ToCam =
+				PC->PlayerCameraManager->GetCameraLocation() - WorldLocation;
+			FaceCam = FRotationMatrix::MakeFromZ(ToCam.GetSafeNormal()).Rotator();
+		}
+	}
+	SpawnCard(WorldLocation, FaceCam, FVector(1.1f), FVector(2.4f), 0.20f,
+		FLinearColor::White, EtoileMesh.Get(), FVector::ZeroVector,
+		FMath::FRandRange(-240.f, 240.f));
+	for (int32 i = 0; i < 10; ++i)
+	{
+		const float A = 2.f * PI * i / 10.f;
+		SpawnMote(WorldLocation, FVector(0.05f), FVector(0.012f), 0.34f,
+			FLinearColor::White,
+			FVector(FMath::Cos(A), FMath::Sin(A), 0.35f) * 520.f, 300.f);
+	}
+
+	// Water stays: a saturated pool spreads on the sand and lingers.
+	if (bWater)
+	{
+		SpawnCard(FVector(WorldLocation.X, WorldLocation.Y,
+				GetOwner()->GetActorLocation().Z - 86.f),
+			FRotator::ZeroRotator, FVector(1.4f, 1.4f, 1.f), FVector(2.4f, 2.4f, 1.f),
+			2.2f, FLinearColor(0.10f, 0.45f, 0.95f, 1.f), PlaneMesh.Get());
 	}
 
 	// Impact shell from the burst mesh, if the fighter has one.

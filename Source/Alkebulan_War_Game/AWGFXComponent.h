@@ -147,6 +147,10 @@ protected:
 	UPROPERTY() TObjectPtr<UStaticMesh> SphereMesh = nullptr;
 	/** Flat card for Storm-style splash shards (billboarded in UpdateMotes). */
 	UPROPERTY() TObjectPtr<UStaticMesh> PlaneMesh = nullptr;
+	/** Storm building blocks: crescent blade, slash sweep sheet, impact star. */
+	UPROPERTY() TObjectPtr<UStaticMesh> CroissantMesh = nullptr;
+	UPROPERTY() TObjectPtr<UStaticMesh> ArcSheetMesh = nullptr;
+	UPROPERTY() TObjectPtr<UStaticMesh> EtoileMesh = nullptr;
 	UPROPERTY() TObjectPtr<UMaterialInterface> EnergyMaterial = nullptr;
 
 	UPROPERTY() TArray<FAWGMote> Motes;
@@ -214,10 +218,22 @@ protected:
 	bool GetLimbLocation(int32 LimbIndex, FVector& Out) const;
 
 	FAWGMote* AcquireMote();
-	void SpawnMote(const FVector& Loc, const FVector& StartScale, const FVector& EndScale,
+	FAWGMote* SpawnMote(const FVector& Loc, const FVector& StartScale, const FVector& EndScale,
 		float Life, const FLinearColor& Color,
 		const FVector& Velocity = FVector::ZeroVector,
 		float Gravity = 0.f, float SpinRate = 0.f, UStaticMesh* Override = nullptr);
+
+public:
+	/** Storm card with an EXPLICIT orientation (slash arcs, impact stars...). */
+	void SpawnCard(const FVector& Loc, const FRotator& Rot, const FVector& StartScale,
+		const FVector& EndScale, float Life, const FLinearColor& Color,
+		UStaticMesh* Mesh, const FVector& Velocity = FVector::ZeroVector,
+		float SpinRate = 0.f);
+	UStaticMesh* GetCroissantMesh() const { return CroissantMesh; }
+	UStaticMesh* GetEtoileMesh() const { return EtoileMesh; }
+	UStaticMesh* GetArcSheetMesh() const { return ArcSheetMesh; }
+
+private:
 	void UpdateMotes(float DeltaTime);
 
 	void SpawnClone();
