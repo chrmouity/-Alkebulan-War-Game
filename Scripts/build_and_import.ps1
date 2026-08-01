@@ -5,7 +5,7 @@ param(
 )
 $ErrorActionPreference = "Stop"
 $Engine = "C:\Program Files\Epic Games\UE_5.7\Engine"
-$Project = "C:\Users\chris\OneDrive\Documents\Unreal Projects\Alkebulan_War_Game\Alkebulan_War_Game.uproject"
+$Project = "C:\Dev\Unreal Projects\Alkebulan_War_Game\Alkebulan_War_Game.uproject"
 $ProjectDir = Split-Path $Project
 
 if (-not $SkipBuild) {
