@@ -81,10 +81,18 @@ UMaterialInterface* UAWGFXComponent::LoadEnergyMaterial()
 
 UMaterialInterface* UAWGFXComponent::LoadCreatureMaterial()
 {
-	if (UMaterialInterface* M = LoadObject<UMaterialInterface>(nullptr,
-		TEXT("/Game/FX/Materials/M_AWG_CreatureV1.M_AWG_CreatureV1")))
+	// V2 samples the authored texture pack (flow streaks, foam bands, caustics,
+	// wind ribbons) — crisp AAA shapes instead of soft runtime noise.
+	static const TCHAR* Paths[] = {
+		TEXT("/Game/FX/Materials/M_AWG_CreatureV2.M_AWG_CreatureV2"),
+		TEXT("/Game/FX/Materials/M_AWG_CreatureV1.M_AWG_CreatureV1"),
+	};
+	for (const TCHAR* P : Paths)
 	{
-		return M;
+		if (UMaterialInterface* M = LoadObject<UMaterialInterface>(nullptr, P))
+		{
+			return M;
+		}
 	}
 	return LoadEnergyMaterial();
 }
