@@ -80,6 +80,25 @@ def prepare_mesh(nice, budget):
     bpy.ops.uv.smart_project(angle_limit=math.radians(66.0), island_margin=0.02)
     bpy.ops.object.mode_set(mode="OBJECT")
     obj.data.uv_layers[0].name = "UV_Surface"
+
+    # UV channel 1 = FLOW: V runs head-to-tail down the longest axis, U wraps
+    # the girth. Water/wind panned along V then STREAMS down the whole body in
+    # one coherent direction instead of sparkling per UV island.
+    bb = [v[:] for v in obj.bound_box]
+    mn = [min(c[i] for c in bb) for i in range(3)]
+    mx = [max(c[i] for c in bb) for i in range(3)]
+    size = [mx[i] - mn[i] for i in range(3)]
+    axis = max(range(3), key=lambda i: size[i])
+    others = [i for i in range(3) if i != axis]
+    flow = obj.data.uv_layers.new(name="UV_Flow")
+    uvl = flow.data
+    for poly in obj.data.polygons:
+        for li in poly.loop_indices:
+            co = obj.data.vertices[obj.data.loops[li].vertex_index].co
+            v = (co[axis] - mn[axis]) / max(1e-5, size[axis])
+            u = math.atan2(co[others[1]] - (mn[others[1]] + size[others[1]] * 0.5),
+                           co[others[0]] - (mn[others[0]] + size[others[0]] * 0.5))
+            uvl[li].uv = (u / (2.0 * math.pi) + 0.5, v * 3.0)
     if before > budget:
         mod = obj.modifiers.new(name="Decimate", type="DECIMATE")
         mod.ratio = max(0.02, float(budget) / float(before))

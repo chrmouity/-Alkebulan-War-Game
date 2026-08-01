@@ -79,6 +79,16 @@ UMaterialInterface* UAWGFXComponent::LoadEnergyMaterial()
 	return nullptr;
 }
 
+UMaterialInterface* UAWGFXComponent::LoadCreatureMaterial()
+{
+	if (UMaterialInterface* M = LoadObject<UMaterialInterface>(nullptr,
+		TEXT("/Game/FX/Materials/M_AWG_CreatureV1.M_AWG_CreatureV1")))
+	{
+		return M;
+	}
+	return LoadEnergyMaterial();
+}
+
 UAWGFXComponent::UAWGFXComponent()
 {
 	PrimaryComponentTick.bCanEverTick = true;
@@ -283,12 +293,44 @@ USkeletalMeshComponent* UAWGFXComponent::MakeAnimatedVisual(USkeletalMesh* Mesh,
 		UE_LOG(LogAWG, Warning, TEXT("   -> visual %s has NO animation: it will not deform"),
 			*Mesh->GetName());
 	}
-	// The mesh's own artwork reads through, but only as a grain: a dark fur or
-	// scale map at full strength turns the whole apparition into a dead grey
-	// prop instead of a creature made of energy.
-	ApplyEnergySkin(Comp, EnergyMaterial, FX.Color, FlowSpeed,
-		FX.Element == EAWGElement::Water, OutMID, /*TexAmount=*/0.55f,
-		/*EmissiveNits=*/40.f);
+	// Living-body material: flow UVs stream head-to-tail, waves and dissolve.
+	// The element is identified by its physics, not just its colour: water is
+	// deep-cored with foam crests; wind is a sand-grey storm that keeps
+	// tearing open into ragged energy streams.
+	const bool bWater = (FX.Element == EAWGElement::Water);
+	const FLinearColor BodyColor = bWater ? FX.Color
+		: FLinearColor(0.35f, 0.38f, 0.42f, 1.f);
+	ApplyEnergySkin(Comp, LoadCreatureMaterial(), BodyColor, FlowSpeed,
+		bWater, OutMID, /*TexAmount=*/0.28f, /*EmissiveNits=*/50.f);
+
+	// Foam/wind coat: the same skeleton re-skinned 7% larger, driven by the
+	// SAME pose, nearly transparent and streaming three times faster — spray
+	// racing over the serpent, air ripping around the panther.
+	USkeletalMeshComponent* Shell = NewObject<USkeletalMeshComponent>(GetOwner());
+	Shell->SetupAttachment(Comp);
+	Shell->RegisterComponent();
+	Shell->SetSkeletalMesh(Mesh);
+	Shell->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Shell->SetCastShadow(false);
+	Shell->SetLeaderPoseComponent(Comp);
+	Shell->SetRelativeScale3D(FVector(1.07f));
+	Shell->SetVisibility(false);
+	if (UMaterialInterface* CM = LoadCreatureMaterial())
+	{
+		UMaterialInstanceDynamic* SM = UMaterialInstanceDynamic::Create(CM, this);
+		SM->SetVectorParameterValue(TEXT("Color"), bWater
+			? FLinearColor(0.65f, 0.85f, 1.f, 1.f) : FLinearColor(0.55f, 0.56f, 0.55f, 1.f));
+		SM->SetScalarParameterValue(TEXT("Opacity"), 0.18f);
+		SM->SetScalarParameterValue(TEXT("FlowSpeed"), FlowSpeed * 3.f);
+		SM->SetScalarParameterValue(TEXT("Foam"), 1.5f);
+		SM->SetScalarParameterValue(TEXT("EmissiveNits"), 30.f);
+		SM->SetScalarParameterValue(TEXT("TexAmount"), 0.f);
+		SM->SetScalarParameterValue(TEXT("Dissolve"), 0.35f);
+		for (int32 i = 0; i < Shell->GetNumMaterials(); ++i)
+		{
+			Shell->SetMaterial(i, SM);
+		}
+	}
 	return Comp;
 }
 
@@ -659,7 +701,7 @@ void UAWGFXComponent::OnPowerStarted(float Duration, bool bUltimate)
 
 	if (USceneComponent* C = CoilVisual())
 	{
-		C->SetVisibility(true);
+		C->SetVisibility(true, /*bPropagateToChildren=*/true);
 	}
 
 	// Gathering burst so the power reads even before the coil forms.
@@ -680,7 +722,7 @@ void UAWGFXComponent::UpdateCoil(float DeltaTime)
 	{
 		if (Coil && Coil->IsVisible())
 		{
-			Coil->SetVisibility(false);
+			Coil->SetVisibility(false, /*bPropagateToChildren=*/true);
 		}
 		return;
 	}
@@ -908,7 +950,7 @@ void UAWGFXComponent::SetMaxPowerAura(bool bOn)
 	{
 		if (USceneComponent* A = ApparitionVisual())
 		{
-			A->SetVisibility(true);
+			A->SetVisibility(true, /*bPropagateToChildren=*/true);
 		}
 	}
 }
@@ -923,12 +965,20 @@ void UAWGFXComponent::UpdateAura(float DeltaTime)
 		{
 			if (A->IsVisible())
 			{
-				A->SetVisibility(false);
+				A->SetVisibility(false, /*bPropagateToChildren=*/true);
 			}
 		}
 		return;
 	}
 	AuraPulse += DeltaTime;
+
+	// The storm-panther's flesh keeps tearing open into ragged wind streams and
+	// closing again; living water never dissolves, it churns.
+	if (ApparitionMID && FX.Element == EAWGElement::Wind)
+	{
+		ApparitionMID->SetScalarParameterValue(TEXT("Dissolve"),
+			0.16f + 0.22f * (0.5f + 0.5f * FMath::Sin(AuraPulse * 1.9f)));
+	}
 
 	if (USceneComponent* Appar = ApparitionVisual())
 	{

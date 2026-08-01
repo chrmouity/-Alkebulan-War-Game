@@ -122,6 +122,9 @@ public:
 	/** Shared with projectiles so every effect uses the same energy look. */
 	static UMaterialInterface* LoadEnergyMaterial();
 
+	/** Living-body material for the summoned creatures (flow UVs, dissolve). */
+	static UMaterialInterface* LoadCreatureMaterial();
+
 	/**
 	 * The biggest sRGB map on a material — its base colour. Used to keep a mesh's
 	 * own artwork visible through the energy shader instead of replacing it with

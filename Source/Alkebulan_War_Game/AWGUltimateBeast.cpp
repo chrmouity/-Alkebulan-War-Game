@@ -83,26 +83,56 @@ void AAWGUltimateBeast::InitBeast(AAWGFighterCharacter* InCaster, AAWGFighterCha
 		BaseScale = (Longest > 1.f) ? (bWater ? 420.f : 360.f) / Longest : 1.f;
 	}
 
-	if (UMaterialInterface* Base = UAWGFXComponent::LoadEnergyMaterial())
+	if (UMaterialInterface* Base = UAWGFXComponent::LoadCreatureMaterial())
 	{
 		MID = UMaterialInstanceDynamic::Create(Base, this);
-		MID->SetVectorParameterValue(TEXT("Color"), FX.Color);
-		// The storm-panther is a translucent whirl of wind, never an opaque
-		// animal; the leviathan is denser living water.
-		MID->SetScalarParameterValue(TEXT("Opacity"), bWater ? 0.9f : 0.55f);
+		// Element identity by physics, not colour: dense flowing water with a
+		// dark core; a sand-grey storm whose flesh keeps tearing open.
+		MID->SetVectorParameterValue(TEXT("Color"), bWater
+			? FX.Color : FLinearColor(0.35f, 0.38f, 0.42f, 1.f));
+		MID->SetScalarParameterValue(TEXT("Opacity"), bWater ? 0.9f : 0.6f);
 		MID->SetScalarParameterValue(TEXT("FlowSpeed"), bWater ? 1.1f : 3.2f);
-		MID->SetScalarParameterValue(TEXT("Foam"), bWater ? 1.f : 0.3f);
-		MID->SetScalarParameterValue(TEXT("EmissiveNits"), bWater ? 70.f : 90.f);
-		MID->SetScalarParameterValue(TEXT("TexAmount"), 0.45f);
+		MID->SetScalarParameterValue(TEXT("Foam"), bWater ? 1.f : 0.4f);
+		MID->SetScalarParameterValue(TEXT("EmissiveNits"), bWater ? 60.f : 80.f);
+		MID->SetScalarParameterValue(TEXT("TexAmount"), 0.30f);
 		for (int32 i = 0; i < Body->GetNumMaterials(); ++i)
 		{
 			Body->SetMaterial(i, MID);
+		}
+
+		// spray / torn-air coat riding the same pose
+		USkeletalMeshComponent* Shell = NewObject<USkeletalMeshComponent>(this);
+		Shell->SetupAttachment(Body);
+		Shell->RegisterComponent();
+		Shell->SetSkeletalMesh(FX.ApparitionSkel);
+		Shell->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Shell->SetCastShadow(false);
+		Shell->SetLeaderPoseComponent(Body);
+		Shell->SetRelativeScale3D(FVector(1.07f));
+		UMaterialInstanceDynamic* SM = UMaterialInstanceDynamic::Create(Base, this);
+		SM->SetVectorParameterValue(TEXT("Color"), bWater
+			? FLinearColor(0.65f, 0.85f, 1.f, 1.f) : FLinearColor(0.55f, 0.56f, 0.55f, 1.f));
+		SM->SetScalarParameterValue(TEXT("Opacity"), 0.18f);
+		SM->SetScalarParameterValue(TEXT("FlowSpeed"), bWater ? 3.3f : 6.f);
+		SM->SetScalarParameterValue(TEXT("Foam"), 1.5f);
+		SM->SetScalarParameterValue(TEXT("EmissiveNits"), 30.f);
+		SM->SetScalarParameterValue(TEXT("TexAmount"), 0.f);
+		SM->SetScalarParameterValue(TEXT("Dissolve"), 0.35f);
+		for (int32 i = 0; i < Shell->GetNumMaterials(); ++i)
+		{
+			Shell->SetMaterial(i, SM);
 		}
 	}
 	Glow->SetLightColor(FX.Color);
 
 	BuildSpline();
 	EnterPhase(EAWGBeastPhase::Naissance);
+
+	UE_LOG(LogAWG, Warning, TEXT("ULTIME %s: %s lance sa creature (%s) sur %s"),
+		bWater ? TEXT("EAU") : TEXT("TEMPETE"),
+		Caster ? *Caster->GetName() : TEXT("?"),
+		FX.ApparitionSkel ? *FX.ApparitionSkel->GetName() : TEXT("-"),
+		Target ? *Target->GetName() : TEXT("?"));
 
 	if (UAWGFXComponent* C = Caster ? Caster->FindComponentByClass<UAWGFXComponent>() : nullptr)
 	{
@@ -263,6 +293,12 @@ void AAWGUltimateBeast::Tick(float DeltaTime)
 	if (MID)
 	{
 		MID->SetScalarParameterValue(TEXT("Opacity"), Opacity);
+		if (!bWater)
+		{
+			// the storm's core rips open and reforms as it hunts
+			MID->SetScalarParameterValue(TEXT("Dissolve"),
+				0.14f + 0.24f * (0.5f + 0.5f * FMath::Sin(GetGameTimeSinceCreation() * 2.3f)));
+		}
 	}
 	if (Glow)
 	{
