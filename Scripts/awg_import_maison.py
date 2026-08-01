@@ -13,7 +13,7 @@ les = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
 eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
 
 SRC = r"C:\wamp64\www\3D\_FX_Sources\rigged"
-JOBS = [("LeviathanRoyal", 4.0), ("PantherTempete", 3.33)]
+JOBS = [("LeviathanRoyal", 4.0), ("PantherTempeteV2", 3.33)]
 
 
 def say(m):
@@ -86,7 +86,7 @@ wire("DA_Fighter_Meyo", {
     ("apparition_skel", "apparition_anim"): "LeviathanRoyal",
 })
 wire("DA_Fighter_Panthere", {
-    ("apparition_skel", "apparition_anim"): "PantherTempete",
+    ("apparition_skel", "apparition_anim"): "PantherTempeteV2",
 })
 
 # ---- level: drop the floating fall planes, raise the sun to noon ----
