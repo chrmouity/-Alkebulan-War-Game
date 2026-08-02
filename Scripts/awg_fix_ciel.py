@@ -20,8 +20,11 @@ for a in list(eas.get_all_level_actors()):
         eas.destroy_actor(a)
         n += 1
     elif label == "Lum_Soleil":
-        a.set_actor_rotation(unreal.Rotator(-62.0, 0.0, -55.0), False)
-        say("soleil quasi-zenith (-62), la falaise recoit la lumiere")
+        # unreal.Rotator ctor is (ROLL, PITCH, YAW) — the sun was stuck at
+        # pitch 0 (permanent sunset) because every fix wrote pitch into roll.
+        a.set_actor_rotation(unreal.Rotator(0.0, -62.0, -55.0), False)
+        r = a.get_actor_rotation()
+        say("soleil pitch=%.0f yaw=%.0f (VRAI zenith cette fois)" % (r.pitch, r.yaw))
 say("%d plans de cascade retires" % n)
 les.save_current_level()
 say("CIEL FIXE")
