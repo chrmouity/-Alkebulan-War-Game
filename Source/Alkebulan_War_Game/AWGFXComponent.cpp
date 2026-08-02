@@ -1032,7 +1032,7 @@ void UAWGFXComponent::OnHitLanded(const FVector& WorldLocation)
 			FaceCam = FRotationMatrix::MakeFromZ(ToCam.GetSafeNormal()).Rotator();
 		}
 	}
-	SpawnCard(WorldLocation, FaceCam, FVector(1.1f), FVector(2.4f), 0.20f,
+	SpawnCard(WorldLocation, FaceCam, FVector(0.9f), FVector(1.8f), 0.14f,
 		FLinearColor::White, EtoileMesh.Get(), FVector::ZeroVector,
 		FMath::FRandRange(-240.f, 240.f));
 	for (int32 i = 0; i < 10; ++i)
@@ -1049,7 +1049,7 @@ void UAWGFXComponent::OnHitLanded(const FVector& WorldLocation)
 		SpawnCard(FVector(WorldLocation.X, WorldLocation.Y,
 				GetOwner()->GetActorLocation().Z - 86.f),
 			FRotator::ZeroRotator, FVector(1.4f, 1.4f, 1.f), FVector(2.4f, 2.4f, 1.f),
-			2.2f, FLinearColor(0.10f, 0.45f, 0.95f, 1.f), PlaneMesh.Get());
+			2.2f, FLinearColor(0.03f, 0.55f, 1.0f, 1.f), PlaneMesh.Get());
 	}
 
 	// Impact shell from the burst mesh, if the fighter has one.
