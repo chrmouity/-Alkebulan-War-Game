@@ -22,13 +22,15 @@ for level in ("/Game/Maps/Arena_Slice", "/Game/Maps/Arena_Beach"):
                 pass
         elif isinstance(a, unreal.PostProcessVolume):
             s = a.get_editor_property("settings")
-            for prop in ("override_auto_exposure_method",
-                         "override_auto_exposure_min_brightness",
-                         "override_auto_exposure_max_brightness",
-                         "override_auto_exposure_bias",
-                         "override_auto_exposure_apply_physical_camera_exposure"):
-                s.set_editor_property(prop, False)
+            s.set_editor_property("override_auto_exposure_method", True)
+            s.set_editor_property("auto_exposure_method", unreal.AutoExposureMethod.AEM_MANUAL)
+            s.set_editor_property("override_auto_exposure_bias", True)
+            s.set_editor_property("auto_exposure_bias", 2.0)
+            s.set_editor_property("override_auto_exposure_apply_physical_camera_exposure", True)
+            s.set_editor_property("auto_exposure_apply_physical_camera_exposure", False)
+            s.set_editor_property("override_auto_exposure_min_brightness", False)
+            s.set_editor_property("override_auto_exposure_max_brightness", False)
             a.set_editor_property("settings", s)
-            say("%s %s: overrides exposition effaces" % (level.split('/')[-1], a.get_actor_label()))
+            say("%s %s: Manual EV 2.0 fixe" % (level.split('/')[-1], a.get_actor_label()))
     les.save_current_level()
 say("STD DONE")
