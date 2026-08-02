@@ -305,8 +305,13 @@ void UAWGFXComponent::ApplyEnergySkin(UMeshComponent* Comp, UMaterialInterface* 
 		}
 		OutMID->SetVectorParameterValue(TEXT("AccentColor"),
 			FLinearColor(0.97f, 0.99f, 1.f, 1.f));
-		// toon flats sit at scene brightness, never above it
-		OutMID->SetScalarParameterValue(TEXT("UVTile"), 1.0f);
+		// Wind body: denser stroke coverage and a hotter white so the storm-cat
+		// stays BLANC PUR at any distance instead of greying out over the sky.
+		OutMID->SetScalarParameterValue(TEXT("UVTile"), bWater ? 1.0f : 1.45f);
+		if (!bWater)
+		{
+			OutMID->SetScalarParameterValue(TEXT("EmissiveNits"), 10500.f);
+		}
 	}
 	if (Base)
 	{
@@ -750,7 +755,8 @@ void UAWGFXComponent::UpdateTrail(float DeltaTime)
 			if (bWater)
 			{
 				// Water clings: droplets that stretch along the motion and fall.
-				const float Size = FMath::FRandRange(13.f, 26.f) * (bHeavyAttack ? 1.6f : 1.f);
+				// Reference scale: fat readable globs, not dew.
+				const float Size = FMath::FRandRange(22.f, 42.f) * (bHeavyAttack ? 1.6f : 1.f);
 				SpawnMote(P + FMath::VRand() * 4.f,
 					FVector(Size * 0.01f), FVector(Size * 0.004f),
 					FMath::FRandRange(0.30f, 0.55f), FX.Color,
