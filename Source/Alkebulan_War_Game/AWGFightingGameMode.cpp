@@ -116,6 +116,19 @@ void AAWGFightingGameMode::BeginPlay()
 			ConfirmSelection();
 			UE_LOG(LogAWG, Warning, TEXT("AutoDuel: combat lance automatiquement"));
 		}, 2.0f, false);
+
+		// The verification loop also drives the PLAYER: a full power chain
+		// every few seconds, so Meyo's water arts and her cinematic ultimate
+		// fire deterministically in front of the capture.
+		FTimerHandle ThPower;
+		GetWorldTimerManager().SetTimer(ThPower, [this]()
+		{
+			if (Fighter1 && !Fighter1->IsDead() && Phase == EAWGMatchPhase::Fighting)
+			{
+				Fighter1->StartChain(EAWGChain::Power);
+				UE_LOG(LogAWG, Warning, TEXT("AutoDuel: Meyo declenche son art de l'eau"));
+			}
+		}, 5.0f, true);
 	}
 }
 

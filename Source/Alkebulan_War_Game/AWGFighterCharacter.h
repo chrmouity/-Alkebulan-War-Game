@@ -162,8 +162,12 @@ protected:
 	/** The chain currently driving the combo, or null for single moves. */
 	const TArray<FAWGAttack>* GetActiveChainArray() const;
 
-	/** Shared entry point for the three combo keys. */
+public:
+	/** Shared entry point for the three combo keys (public: the -AutoDuel
+	 * verification loop drives the player's power chain deterministically). */
 	void StartChain(EAWGChain Chain);
+
+private:
 	void FinishAttack();
 	void UpdateAttack(float DeltaTime);
 	void UpdateLocomotionAnim();

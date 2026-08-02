@@ -261,9 +261,9 @@ void AAWGFighterCharacter::UpdateDuelCamera(float DeltaTime)
 		// midpoint so the player stays big in the foreground and the enemy
 		// stays on screen, Storm-style.
 		SpringArm->TargetOffset = FMath::VInterpTo(SpringArm->TargetOffset,
-			ToEnemy * 0.18f + FVector(0.f, 0.f, 30.f), DeltaTime, 4.f);
+			ToEnemy * 0.42f + FVector(0.f, 0.f, 40.f), DeltaTime, 4.f);
 		const float Dist = FVector::Dist(GetActorLocation(), Opponent->GetActorLocation());
-		const float TargetArm = FMath::Clamp(820.f + Dist * 0.40f, 820.f, 1500.f);
+		const float TargetArm = FMath::Clamp(700.f + Dist * 0.55f, 700.f, 1650.f);
 		SpringArm->TargetArmLength = FMath::FInterpTo(SpringArm->TargetArmLength, TargetArm, DeltaTime, 3.f);
 	}
 	else
