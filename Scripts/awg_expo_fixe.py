@@ -29,7 +29,7 @@ for a in eas.get_all_level_actors():
                               unreal.AutoExposureMethod.AEM_MANUAL)
         s.set_editor_property("override_auto_exposure_bias", True)
         # manual EV100 for a bright tropical day at these physical units
-        s.set_editor_property("auto_exposure_bias", 14.2)
+        s.set_editor_property("auto_exposure_bias", -11.6)
         s.set_editor_property("override_auto_exposure_apply_physical_camera_exposure", True)
         s.set_editor_property("auto_exposure_apply_physical_camera_exposure", False)
         a.set_editor_property("settings", s)
