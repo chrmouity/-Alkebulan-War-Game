@@ -50,7 +50,7 @@ AAWGUltimateBeast::AAWGUltimateBeast()
 
 	Glow = CreateDefaultSubobject<UPointLightComponent>(TEXT("Glow"));
 	Glow->SetupAttachment(Body);
-	Glow->SetIntensity(6000.f);
+	Glow->SetIntensity(4.f);
 	Glow->SetAttenuationRadius(900.f);
 	Glow->SetCastShadows(false);
 
@@ -115,7 +115,7 @@ void AAWGUltimateBeast::InitBeast(AAWGFighterCharacter* InCaster, AAWGFighterCha
 		SM->SetScalarParameterValue(TEXT("Opacity"), 0.18f);
 		SM->SetScalarParameterValue(TEXT("FlowSpeed"), bWater ? 3.3f : 6.f);
 		SM->SetScalarParameterValue(TEXT("Foam"), 1.5f);
-		SM->SetScalarParameterValue(TEXT("EmissiveNits"), 30.f);
+		SM->SetScalarParameterValue(TEXT("EmissiveNits"), 2.f);
 		SM->SetScalarParameterValue(TEXT("TexAmount"), 0.f);
 		SM->SetScalarParameterValue(TEXT("Dissolve"), 0.35f);
 		for (int32 i = 0; i < Shell->GetNumMaterials(); ++i)
@@ -302,7 +302,7 @@ void AAWGUltimateBeast::Tick(float DeltaTime)
 	}
 	if (Glow)
 	{
-		Glow->SetIntensity(6000.f * ScaleMul);
+		Glow->SetIntensity(4.f * ScaleMul);
 	}
 
 	EmitTrail(DeltaTime);

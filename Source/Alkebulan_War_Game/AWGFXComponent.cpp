@@ -184,7 +184,7 @@ void UAWGFXComponent::SpawnCard(const FVector& Loc, const FRotator& Rot,
 		}
 		M->MID->SetScalarParameterValue(TEXT("UVTile"), 0.30f);
 		M->MID->SetScalarParameterValue(TEXT("FlowSpeed"), 0.f);
-		M->MID->SetScalarParameterValue(TEXT("EmissiveNits"), 9500.f);
+		M->MID->SetScalarParameterValue(TEXT("EmissiveNits"), 8.f);
 	}
 }
 
@@ -245,7 +245,7 @@ void UAWGFXComponent::Configure(const FAWGElementFX& InFX)
 			ApparitionMID->SetScalarParameterValue(TEXT("FlowSpeed"), FlowSpeed);
 			ApparitionMID->SetScalarParameterValue(TEXT("Foam"), FX.Element == EAWGElement::Water ? 1.f : 0.28f);
 			ApparitionMID->SetScalarParameterValue(TEXT("Refract"), FX.Element == EAWGElement::Water ? 0.65f : 0.12f);
-			ApparitionMID->SetScalarParameterValue(TEXT("EmissiveNits"), 7200.f);
+			ApparitionMID->SetScalarParameterValue(TEXT("EmissiveNits"), 4.f);
 			for (int32 i = 0; i < ApparitionComp->GetNumMaterials(); ++i)
 			{
 				ApparitionComp->SetMaterial(i, ApparitionMID);
@@ -271,7 +271,7 @@ void UAWGFXComponent::Configure(const FAWGElementFX& InFX)
 			CoilMID->SetScalarParameterValue(TEXT("FlowSpeed"), FlowSpeed);
 			CoilMID->SetScalarParameterValue(TEXT("Foam"), FX.Element == EAWGElement::Water ? 1.f : 0.28f);
 			CoilMID->SetScalarParameterValue(TEXT("Refract"), FX.Element == EAWGElement::Water ? 0.65f : 0.12f);
-			CoilMID->SetScalarParameterValue(TEXT("EmissiveNits"), 7200.f);
+			CoilMID->SetScalarParameterValue(TEXT("EmissiveNits"), 4.f);
 			for (int32 i = 0; i < CoilComp->GetNumMaterials(); ++i)
 			{
 				CoilComp->SetMaterial(i, CoilMID);
@@ -347,7 +347,7 @@ void UAWGFXComponent::ApplyEnergySkin(UMeshComponent* Comp, UMaterialInterface* 
 		OutMID->SetScalarParameterValue(TEXT("UVTile"), bWater ? 1.0f : 1.45f);
 		if (!bWater)
 		{
-			OutMID->SetScalarParameterValue(TEXT("EmissiveNits"), 10500.f);
+			OutMID->SetScalarParameterValue(TEXT("EmissiveNits"), 7.f);
 		}
 	}
 	if (Base)
@@ -401,7 +401,7 @@ USkeletalMeshComponent* UAWGFXComponent::MakeAnimatedVisual(USkeletalMesh* Mesh,
 	const FLinearColor BodyColor = bWater ? FX.Color
 		: FLinearColor(0.35f, 0.38f, 0.42f, 1.f);
 	ApplyEnergySkin(Comp, LoadCreatureMaterial(), BodyColor, FlowSpeed,
-		bWater, OutMID, /*TexAmount=*/0.28f, /*EmissiveNits=*/7200.f);
+		bWater, OutMID, /*TexAmount=*/0.28f, /*EmissiveNits=*/4.f);
 
 	// Foam/wind coat: the same skeleton re-skinned 7% larger, driven by the
 	// SAME pose, nearly transparent and streaming three times faster — spray
@@ -423,7 +423,7 @@ USkeletalMeshComponent* UAWGFXComponent::MakeAnimatedVisual(USkeletalMesh* Mesh,
 		SM->SetScalarParameterValue(TEXT("Opacity"), 0.12f);
 		SM->SetScalarParameterValue(TEXT("FlowSpeed"), FlowSpeed * 3.f);
 		SM->SetScalarParameterValue(TEXT("Foam"), 1.2f);
-		SM->SetScalarParameterValue(TEXT("EmissiveNits"), 6000.f);
+		SM->SetScalarParameterValue(TEXT("EmissiveNits"), 4.f);
 		SM->SetScalarParameterValue(TEXT("TexAmount"), 0.f);
 		SM->SetScalarParameterValue(TEXT("Dissolve"), 0.30f);
 		for (int32 i = 0; i < Shell->GetNumMaterials(); ++i)
@@ -539,7 +539,7 @@ FAWGMote* UAWGFXComponent::SpawnMote(const FVector& Loc, const FVector& StartSca
 		M->MID->SetScalarParameterValue(TEXT("Foam"), FX.Element == EAWGElement::Water ? 1.f : 0.28f);
 		M->MID->SetScalarParameterValue(TEXT("Refract"), FX.Element == EAWGElement::Water ? 0.55f : 0.10f);
 		M->MID->SetScalarParameterValue(TEXT("Opacity"), 1.f);
-		M->MID->SetScalarParameterValue(TEXT("EmissiveNits"), 5200.f);
+		M->MID->SetScalarParameterValue(TEXT("EmissiveNits"), 3.f);
 
 		// Flat splash shard, Storm-style: a torn card, not a glowing ball.
 		if (Override && Override == PlaneMesh.Get())
@@ -551,7 +551,7 @@ FAWGMote* UAWGFXComponent::SpawnMote(const FVector& Loc, const FVector& StartSca
 			}
 			M->MID->SetScalarParameterValue(TEXT("UVTile"), 0.5f);
 			M->MID->SetScalarParameterValue(TEXT("FlowSpeed"), 0.f); // shard, frozen shape
-			M->MID->SetScalarParameterValue(TEXT("EmissiveNits"), 9500.f);
+			M->MID->SetScalarParameterValue(TEXT("EmissiveNits"), 8.f);
 		}
 	}
 	return M;
@@ -635,7 +635,7 @@ void UAWGFXComponent::SpawnClone()
 			UMaterialInstanceDynamic* MID = UMaterialInstanceDynamic::Create(EnergyMaterial, this);
 			MID->SetVectorParameterValue(TEXT("Color"), FX.Color);
 			MID->SetScalarParameterValue(TEXT("FlowSpeed"), FlowSpeed);
-			MID->SetScalarParameterValue(TEXT("EmissiveNits"), 25.f);
+			MID->SetScalarParameterValue(TEXT("EmissiveNits"), 1.5f);
 
 			// A speed clone must still look like the fighter, so feed the
 			// original material's base-colour map into the ghost shader instead

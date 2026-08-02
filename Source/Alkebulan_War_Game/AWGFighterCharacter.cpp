@@ -297,33 +297,48 @@ void AAWGFighterCharacter::UpdateDuelCamera(float DeltaTime)
 		return;
 	}
 
-	FRotator Desired;
+	if (!Camera)
+	{
+		return;
+	}
+
+	// STORM-STYLE DUEL CAMERA: shoulder-biased but duel-framing — behind the
+	// player, offset to the side, low and close, aiming at a point between the
+	// fighters so BOTH stay readable at any separation. Never collides.
+	FVector CamTarget;
+	FVector LookAt;
 	if (Opponent)
 	{
-		// Sit behind the player, looking over its shoulder toward the opponent.
-		FVector ToEnemy = Opponent->GetActorLocation() - GetActorLocation();
-		ToEnemy.Z = 0.f;
-		Desired = ToEnemy.SizeSquared() > 1.f ? ToEnemy.Rotation() : GetActorRotation();
+		const FVector A = GetActorLocation();
+		const FVector B = Opponent->GetActorLocation();
+		FVector Axis = B - A;
+		Axis.Z = 0.f;
+		const float Dist = FMath::Max(1.f, Axis.Size());
+		const FVector Dir = Axis / Dist;
+		const FVector Side = FVector::CrossProduct(FVector::UpVector, Dir);
 
-		// Frame the DUEL, not just the opponent: the arm pivots toward the
-		// midpoint so the player stays big in the foreground and the enemy
-		// stays on screen, Storm-style.
-		SpringArm->TargetOffset = FMath::VInterpTo(SpringArm->TargetOffset,
-			ToEnemy * 0.42f + FVector(0.f, 0.f, 40.f), DeltaTime, 4.f);
-		const float Dist = FVector::Dist(GetActorLocation(), Opponent->GetActorLocation());
-		const float TargetArm = FMath::Clamp(700.f + Dist * 0.55f, 700.f, 1650.f);
-		SpringArm->TargetArmLength = FMath::FInterpTo(SpringArm->TargetArmLength, TargetArm, DeltaTime, 3.f);
+		// Behind the player along the duel axis, pushed to the side: classic
+		// fighting-game three-quarter framing.
+		const float Back = FMath::Clamp(300.f + Dist * 0.35f, 300.f, 820.f);
+		const float Lateral = FMath::Clamp(120.f + Dist * 0.22f, 120.f, 420.f);
+		const float Height = FMath::Clamp(140.f + Dist * 0.10f, 140.f, 280.f);
+		CamTarget = A - Dir * Back + Side * Lateral + FVector(0, 0, Height);
+
+		// Aim between the fighters, slightly toward the enemy, chest height.
+		LookAt = FMath::Lerp(A, B, 0.42f) + FVector(0, 0, 95.f);
 	}
 	else
 	{
-		Desired = GetActorRotation();
+		CamTarget = GetActorLocation() - GetActorForwardVector() * 420.f
+			+ FVector(0, 0, 180.f);
+		LookAt = GetActorLocation() + FVector(0, 0, 90.f);
 	}
-	// Look down at the fighters so the camera clears the floor on slopes.
-	Desired.Pitch = -16.f;
 
-	const FRotator Current = SpringArm->GetComponentRotation();
-	const FRotator NewRot = FMath::RInterpTo(Current, Desired, DeltaTime, 4.f);
-	SpringArm->SetWorldRotation(NewRot);
+	const FVector NewLoc = FMath::VInterpTo(Camera->GetComponentLocation(),
+		CamTarget, DeltaTime, 5.f);
+	const FRotator NewRot = FMath::RInterpTo(Camera->GetComponentRotation(),
+		(LookAt - NewLoc).Rotation(), DeltaTime, 6.f);
+	Camera->SetWorldLocationAndRotation(NewLoc, NewRot);
 }
 
 void AAWGFighterCharacter::FaceOpponent(float DeltaTime)
