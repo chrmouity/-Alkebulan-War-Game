@@ -84,6 +84,47 @@ void AAWGFighterCharacter::InitFighter(UAWGFighterDef* InDef)
 		// ref-pose culling bounds far smaller than their animated body — the
 		// renderer then culls the fighter MID-MOVE and she "vanishes randomly".
 		GetMesh()->SetBoundsScale(6.f);
+
+		// STORM CEL-SHADING: the fighter's own base textures, shown crisp with
+		// a two-tone anime shadow — readable under ANY lighting or exposure.
+		if (UMaterialInterface* Cel = LoadObject<UMaterialInterface>(nullptr,
+			TEXT("/Game/FX/Materials/M_AWG_CelPerso.M_AWG_CelPerso")))
+		{
+			for (int32 i = 0; i < GetMesh()->GetNumMaterials(); ++i)
+			{
+				UMaterialInterface* Slot = GetMesh()->GetMaterial(i);
+				UTexture2D* Base = nullptr;
+				if (Slot)
+				{
+					TArray<UTexture*> Used;
+					Slot->GetUsedTextures(Used, EMaterialQualityLevel::Num, true,
+						ERHIFeatureLevel::Num, true);
+					int64 BestArea = 0;
+					for (UTexture* T : Used)
+					{
+						UTexture2D* T2 = Cast<UTexture2D>(T);
+						if (!T2 || !T2->SRGB)
+						{
+							continue;
+						}
+						const int64 Area =
+							(int64)T2->GetSizeX() * (int64)T2->GetSizeY();
+						if (Area > BestArea)
+						{
+							BestArea = Area;
+							Base = T2;
+						}
+					}
+				}
+				UMaterialInstanceDynamic* MID =
+					UMaterialInstanceDynamic::Create(Cel, this);
+				if (Base)
+				{
+					MID->SetTextureParameterValue(TEXT("BaseTex"), Base);
+				}
+				GetMesh()->SetMaterial(i, MID);
+			}
+		}
 	}
 	GetCharacterMovement()->MaxWalkSpeed = Def->RunSpeed;
 
