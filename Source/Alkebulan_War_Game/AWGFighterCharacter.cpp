@@ -93,6 +93,38 @@ void AAWGFighterCharacter::InitFighter(UAWGFighterDef* InDef)
 	UE_LOG(LogAWG, Warning, TEXT("%s: DT_Attacks %s"), *GetName(),
 		AttackTable ? TEXT("charge") : TEXT("ABSENT (fallback legacy)"));
 
+	// Preload every row anim for THIS fighter now, with a named log per asset:
+	// a corrupt or missing anim shows up here at spawn, never as a mid-fight
+	// synchronous load (which is exactly what crashed the first slice run).
+	RowAnimCache.Reset();
+	if (AttackTable)
+	{
+		FString Short = Def->GetName();
+		Short.RemoveFromStart(TEXT("DA_Fighter_"));
+		for (const FName& RowName : AttackTable->GetRowNames())
+		{
+			if (!RowName.ToString().StartsWith(Short + TEXT("_")))
+			{
+				continue;
+			}
+			const FAWGAttackRow* Row =
+				AttackTable->FindRow<FAWGAttackRow>(RowName, TEXT("AWG"), false);
+			if (!Row)
+			{
+				continue;
+			}
+			UE_LOG(LogAWG, Warning, TEXT("  precharge %s -> %s"),
+				*RowName.ToString(), *Row->Anim.ToString());
+			UAnimSequenceBase* A = Row->Anim.LoadSynchronous();
+			UE_LOG(LogAWG, Warning, TEXT("  precharge %s : %s"),
+				*RowName.ToString(), A ? TEXT("OK") : TEXT("NULL"));
+			if (A)
+			{
+				RowAnimCache.Add(RowName, A);
+			}
+		}
+	}
+
 	if (FX)
 	{
 		FX->Configure(Def->FX);
@@ -467,9 +499,10 @@ bool AAWGFighterCharacter::ApplyRowOverride(FAWGAttack& InOut, EAWGChain Chain, 
 
 	// Designers own the FEEL: every timing below is table-driven at 60 fps and
 	// the animation is time-stretched to fit the designed duration exactly.
-	if (UAnimSequenceBase* RowAnim = Row->Anim.LoadSynchronous())
+	// Anims come from the spawn-time cache only — zero mid-fight loads.
+	if (const TObjectPtr<UAnimSequenceBase>* Cached = RowAnimCache.Find(RowName))
 	{
-		InOut.Anim = RowAnim;
+		InOut.Anim = *Cached;
 	}
 	if (!InOut.Anim)
 	{

@@ -189,6 +189,8 @@ public:
 private:
 	/** Frame-data table (DT_Attacks): every timing editable without recompile. */
 	UPROPERTY() TObjectPtr<UDataTable> AttackTable;
+	/** Row anims preloaded at spawn: NEVER LoadSynchronous mid-fight. */
+	UPROPERTY() TMap<FName, TObjectPtr<UAnimSequenceBase>> RowAnimCache;
 	FAWGAttackRow ActiveRow;
 	FName ActiveRowName;
 	bool bRowValid = false;
