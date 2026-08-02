@@ -13,8 +13,8 @@ for level in ("/Game/Maps/Arena_Slice", "/Game/Maps/Arena_Beach"):
     les.load_level(level)
     for a in eas.get_all_level_actors():
         if isinstance(a, unreal.DirectionalLight):
-            a.light_component.set_editor_property("intensity", 8.0)
-            say("%s %s -> 8 lux std" % (level.split('/')[-1], a.get_actor_label()))
+            a.light_component.set_editor_property("intensity", 3.14)
+            say("%s %s -> pi lux legacy" % (level.split('/')[-1], a.get_actor_label()))
         elif isinstance(a, unreal.SkyLight):
             try:
                 a.light_component.set_editor_property("intensity", 1.0)
