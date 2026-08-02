@@ -8,13 +8,6 @@
 
 class UDataTable;
 
-/** One buffered command: what the player asked for, and when. */
-struct FAWGBufferedInput
-{
-	EAWGChain Chain = EAWGChain::None;
-	float Time = 0.f;
-};
-
 class USpringArmComponent;
 class UCameraComponent;
 class UAnimSequenceBase;
@@ -43,6 +36,13 @@ enum class EAWGChain : uint8
 	Power,
 	/** [Y] fatal physical finisher */
 	Fatal
+};
+
+/** One buffered command: what the player asked for, and when. */
+struct FAWGBufferedInput
+{
+	EAWGChain Chain = EAWGChain::None;
+	float Time = 0.f;
 };
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FAWGOnFighterKO, class AAWGFighterCharacter*, Victim, class AAWGFighterCharacter*, Killer);
