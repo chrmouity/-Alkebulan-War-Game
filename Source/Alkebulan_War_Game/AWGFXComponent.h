@@ -207,6 +207,12 @@ protected:
 
 	/** Looping chakra hum while the heal aura channels. */
 	UPROPERTY() TObjectPtr<UAudioComponent> AuraSound = nullptr;
+
+	/** Pro Niagara layers (free packs are the base, never rebuilt):
+	 *  whirlwind wrapping the manifested apparition, airflow bound to the
+	 *  striking hands — effects FOLLOW the skeleton, they never orbit. */
+	UPROPERTY() TObjectPtr<class UNiagaraComponent> AuraWindComp = nullptr;
+	UPROPERTY() TArray<TObjectPtr<class UNiagaraComponent>> LimbWindComps;
 	float HealAuraAccum = 0.f;
 	float AuraBlend = 0.f;
 	float AuraPulse = 0.f;

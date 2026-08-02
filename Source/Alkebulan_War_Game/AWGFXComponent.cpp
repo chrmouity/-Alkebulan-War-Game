@@ -13,8 +13,45 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Components/AudioComponent.h"
 #include "Kismet/GameplayStatics.h"
+#include "NiagaraComponent.h"
+#include "NiagaraFunctionLibrary.h"
+#include "NiagaraSystem.h"
 #include "Sound/SoundBase.h"
 #include "UObject/ConstructorHelpers.h"
+
+namespace AWGNiagara
+{
+	// The free packs are the base layer now: professional systems, adapted —
+	// never rebuilt. Loaded lazily so a missing pack degrades gracefully.
+	static UNiagaraSystem* Load(const TCHAR* Path)
+	{
+		return LoadObject<UNiagaraSystem>(nullptr, Path);
+	}
+	static UNiagaraSystem* DirtHit()
+	{
+		return Load(TEXT("/Game/NiagaraExamples/FX_Explosions/NS_Dirt_Explosion_Small.NS_Dirt_Explosion_Small"));
+	}
+	static UNiagaraSystem* WindSlash()
+	{
+		return Load(TEXT("/Game/VFX_Wind_Pack/VFX_Niagara/NS_Wind_Slash.NS_Wind_Slash"));
+	}
+	static UNiagaraSystem* WindWhirlwind()
+	{
+		return Load(TEXT("/Game/VFX_Wind_Pack/VFX_Niagara/NS_Wind_Whirlwind.NS_Wind_Whirlwind"));
+	}
+	static UNiagaraSystem* WindBurst()
+	{
+		return Load(TEXT("/Game/VFX_Wind_Pack/VFX_Niagara/NS_Wind_Burst.NS_Wind_Burst"));
+	}
+	static UNiagaraSystem* WindTornado()
+	{
+		return Load(TEXT("/Game/VFX_Wind_Pack/VFX_Niagara/NS_Wind_Tornado.NS_Wind_Tornado"));
+	}
+	static UNiagaraSystem* WindExplosion()
+	{
+		return Load(TEXT("/Game/VFX_Wind_Pack/VFX_Niagara/NS_Wind_Explosion.NS_Wind_Explosion"));
+	}
+}
 
 namespace AWGFX
 {
@@ -691,6 +728,18 @@ void UAWGFXComponent::OnAttackStarted(float Duration, bool bHeavy)
 	PlayFX(TEXT("whoosh_vent"), bHeavy ? 0.7f : 0.45f,
 		(FX.Element == EAWGElement::Water) ? 0.85f : 1.1f);
 
+	// Wind fighters cut the air with the pack's pro slash system.
+	if (FX.Element == EAWGElement::Wind && bHeavy)
+	{
+		if (UNiagaraSystem* Slash = AWGNiagara::WindSlash())
+		{
+			UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), Slash,
+				GetOwner()->GetActorLocation()
+					+ GetOwner()->GetActorForwardVector() * 120.f + FVector(0, 0, 40.f),
+				GetOwner()->GetActorRotation());
+		}
+	}
+
 	// Slash sweep sheet: every committed swing paints a white arc in the air,
 	// lying in the swing plane — the signature stroke of the references.
 	if (AActor* Own = GetOwner())
@@ -941,6 +990,22 @@ void UAWGFXComponent::OnHitLanded(const FVector& WorldLocation)
 		PlayFX(TEXT("splash_eau"), 0.6f, 1.0f);
 	}
 
+	// Niagara layer (pro systems from the free packs): sand kicked off the
+	// ground by every landed blow, wind burst on wind hits.
+	if (UNiagaraSystem* Dirt = AWGNiagara::DirtHit())
+	{
+		UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), Dirt,
+			FVector(WorldLocation.X, WorldLocation.Y,
+				GetOwner()->GetActorLocation().Z - 80.f));
+	}
+	if (!bWater)
+	{
+		if (UNiagaraSystem* Burst = AWGNiagara::WindBurst())
+		{
+			UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), Burst, WorldLocation);
+		}
+	}
+
 	// Storm-style burst: flat torn shards thrown out of the impact, each one a
 	// readable card — the reference splashes are SHAPES, never dust.
 	const FLinearColor ShardCol = bWater
@@ -1091,7 +1156,27 @@ void UAWGFXComponent::SetMaxPowerAura(bool bOn)
 		if (USceneComponent* A = ApparitionVisual())
 		{
 			A->SetVisibility(true, /*bPropagateToChildren=*/true);
+
+			// The storm-cat manifests INSIDE a real whirlwind (wind pack).
+			if (FX.Element == EAWGElement::Wind && !AuraWindComp)
+			{
+				if (UNiagaraSystem* Whirl = AWGNiagara::WindWhirlwind())
+				{
+					AuraWindComp = UNiagaraFunctionLibrary::SpawnSystemAttached(
+						Whirl, A, NAME_None, FVector::ZeroVector,
+						FRotator::ZeroRotator,
+						EAttachLocation::SnapToTarget, /*bAutoDestroy=*/false);
+				}
+			}
 		}
+		if (AuraWindComp)
+		{
+			AuraWindComp->Activate(true);
+		}
+	}
+	else if (AuraWindComp)
+	{
+		AuraWindComp->Deactivate();
 	}
 }
 

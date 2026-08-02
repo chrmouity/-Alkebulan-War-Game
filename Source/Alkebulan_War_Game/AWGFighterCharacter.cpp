@@ -87,6 +87,12 @@ void AAWGFighterCharacter::InitFighter(UAWGFighterDef* InDef)
 	}
 	GetCharacterMovement()->MaxWalkSpeed = Def->RunSpeed;
 
+	// Frame data lives in the editor, not in code: designers tune every timing
+	// in DT_Attacks without recompiling.
+	AttackTable = LoadObject<UDataTable>(nullptr, TEXT("/Game/Data/DT_Attacks.DT_Attacks"));
+	UE_LOG(LogAWG, Warning, TEXT("%s: DT_Attacks %s"), *GetName(),
+		AttackTable ? TEXT("charge") : TEXT("ABSENT (fallback legacy)"));
+
 	if (FX)
 	{
 		FX->Configure(Def->FX);
@@ -236,6 +242,16 @@ void AAWGFighterCharacter::Tick(float DeltaTime)
 	{
 		FaceOpponent(DeltaTime);
 		UpdateLocomotionAnim();
+	}
+
+	// A press remembered during an attack or stun fires the moment we recover.
+	if (State == EAWGFighterState::Neutral)
+	{
+		EAWGChain Buffered;
+		if (ConsumeBufferedChain(Buffered))
+		{
+			StartChain(Buffered);
+		}
 	}
 
 	UpdateDuelCamera(DeltaTime);
@@ -389,6 +405,9 @@ void AAWGFighterCharacter::StartChain(EAWGChain Chain)
 	// different chain key mid-combo is ignored, so the choreography stays clean.
 	if (State == EAWGFighterState::Attacking)
 	{
+		// ~0.2 s input buffer: the press is remembered and consumed at the
+		// cancel window (same chain) or on recovery (any chain).
+		BufferInput(Chain);
 		if (bHasActiveAttack && ActiveChain == Chain && ComboIndex >= 0
 			&& ComboIndex + 1 < Moves->Num())
 		{
@@ -398,6 +417,7 @@ void AAWGFighterCharacter::StartChain(EAWGChain Chain)
 	}
 	if (State != EAWGFighterState::Neutral)
 	{
+		BufferInput(Chain);
 		return;
 	}
 
@@ -411,7 +431,182 @@ void AAWGFighterCharacter::StartChain(EAWGChain Chain)
 		Chakra -= Def->PowerComboChakraCost;
 	}
 
-	StartAttack((*Moves)[0], 0, Chain);
+	FAWGAttack First = (*Moves)[0];
+	ApplyRowOverride(First, Chain, 0);
+	StartAttack(First, 0, Chain);
+}
+
+FName AAWGFighterCharacter::RowNameFor(EAWGChain Chain, int32 ComboIdx) const
+{
+	if (!Def)
+	{
+		return NAME_None;
+	}
+	// "DA_Fighter_Meyo" -> "Meyo_G1"
+	FString Short = Def->GetName();
+	Short.RemoveFromStart(TEXT("DA_Fighter_"));
+	const TCHAR* C = (Chain == EAWGChain::Basic) ? TEXT("G")
+		: (Chain == EAWGChain::Power) ? TEXT("L") : TEXT("Y");
+	return FName(*FString::Printf(TEXT("%s_%s%d"), *Short, C, ComboIdx + 1));
+}
+
+bool AAWGFighterCharacter::ApplyRowOverride(FAWGAttack& InOut, EAWGChain Chain, int32 ComboIdx)
+{
+	bRowValid = false;
+	if (!AttackTable)
+	{
+		return false;
+	}
+	const FName RowName = RowNameFor(Chain, ComboIdx);
+	const FAWGAttackRow* Row =
+		AttackTable->FindRow<FAWGAttackRow>(RowName, TEXT("AWG"), false);
+	if (!Row || Row->TotalFrames() <= 0)
+	{
+		return false;
+	}
+
+	// Designers own the FEEL: every timing below is table-driven at 60 fps and
+	// the animation is time-stretched to fit the designed duration exactly.
+	if (UAnimSequenceBase* RowAnim = Row->Anim.LoadSynchronous())
+	{
+		InOut.Anim = RowAnim;
+	}
+	if (!InOut.Anim)
+	{
+		return false;
+	}
+	const float TotalSec = Row->TotalFrames() / 60.f;
+	const float Frames = (float)Row->TotalFrames();
+	InOut.Damage = Row->Damage;
+	InOut.Knockback = Row->Knockback;
+	InOut.Range = Row->Range;
+	InOut.HitStun = Row->HitstunFrames / 60.f;
+	InOut.ChakraCost = Row->ChakraCost;
+	InOut.HitWindowStart = Row->StartupFrames / Frames;
+	InOut.HitWindowEnd = (Row->StartupFrames + Row->ActiveFrames) / Frames;
+	InOut.ComboCancelTime = FMath::Clamp(Row->CancelFrame / Frames, 0.f, 1.f);
+	InOut.PlayRate = FMath::Max(0.05f,
+		InOut.Anim->GetPlayLength() / FMath::Max(0.05f, TotalSec));
+
+	ActiveRow = *Row;
+	ActiveRowName = RowName;
+	bRowValid = true;
+	return true;
+}
+
+void AAWGFighterCharacter::BufferInput(EAWGChain Chain)
+{
+	if (Chain == EAWGChain::None || !GetWorld())
+	{
+		return;
+	}
+	FAWGBufferedInput In;
+	In.Chain = Chain;
+	In.Time = GetWorld()->GetTimeSeconds();
+	InputBuffer.Add(In);
+	// keep it tiny: expired entries are pruned on consumption
+	if (InputBuffer.Num() > 6)
+	{
+		InputBuffer.RemoveAt(0);
+	}
+}
+
+bool AAWGFighterCharacter::ConsumeBufferedChain(EAWGChain& OutChain)
+{
+	if (!GetWorld())
+	{
+		return false;
+	}
+	const float Now = GetWorld()->GetTimeSeconds();
+	for (int32 i = InputBuffer.Num() - 1; i >= 0; --i)
+	{
+		if (Now - InputBuffer[i].Time > BufferWindow)
+		{
+			InputBuffer.RemoveAt(i);
+		}
+	}
+	if (InputBuffer.Num() == 0)
+	{
+		return false;
+	}
+	OutChain = InputBuffer[0].Chain;
+	InputBuffer.RemoveAt(0);
+	return true;
+}
+
+void AAWGFighterCharacter::ApplyHitstop(int32 Frames)
+{
+	if (Frames <= 0)
+	{
+		return;
+	}
+	// Both fighters freeze for a few frames on contact: the blow WEIGHS.
+	const float Seconds = Frames / 60.f;
+	CustomTimeDilation = 0.05f;
+	if (Opponent)
+	{
+		Opponent->CustomTimeDilation = 0.05f;
+	}
+	FTimerHandle Th;
+	GetWorldTimerManager().SetTimer(Th, [this]()
+	{
+		CustomTimeDilation = 1.f;
+		if (Opponent)
+		{
+			Opponent->CustomTimeDilation = 1.f;
+		}
+	}, Seconds, false);
+}
+
+FString AAWGFighterCharacter::DebugStateName() const
+{
+	switch (State)
+	{
+	case EAWGFighterState::Neutral: return TEXT("Neutral");
+	case EAWGFighterState::Attacking: return TEXT("Attack");
+	case EAWGFighterState::HitStun: return TEXT("HitStun");
+	case EAWGFighterState::Blocking: return TEXT("Block");
+	case EAWGFighterState::Dashing: return TEXT("Dash");
+	case EAWGFighterState::Channeling: return TEXT("Channel");
+	case EAWGFighterState::Dead: return TEXT("Dead");
+	}
+	return TEXT("?");
+}
+
+FString AAWGFighterCharacter::DebugAttackInfo() const
+{
+	if (State != EAWGFighterState::Attacking || !bHasActiveAttack)
+	{
+		return TEXT("-");
+	}
+	const float T = (AttackDuration > 0.f) ? AttackTime / AttackDuration : 0.f;
+	if (bRowValid)
+	{
+		const int32 Frame = FMath::FloorToInt(T * ActiveRow.TotalFrames());
+		return FString::Printf(TEXT("%s  f%d/%d  (S%d A%d R%d, cancel f%d)"),
+			*ActiveRowName.ToString(), Frame, ActiveRow.TotalFrames(),
+			ActiveRow.StartupFrames, ActiveRow.ActiveFrames,
+			ActiveRow.RecoveryFrames, ActiveRow.CancelFrame);
+	}
+	return FString::Printf(TEXT("%s (legacy)  t=%.0f%%"),
+		*ActiveAttackData.Name.ToString(), T * 100.f);
+}
+
+FString AAWGFighterCharacter::DebugBufferInfo() const
+{
+	if (InputBuffer.Num() == 0 || !GetWorld())
+	{
+		return TEXT("vide");
+	}
+	const float Now = GetWorld()->GetTimeSeconds();
+	FString S;
+	for (const FAWGBufferedInput& In : InputBuffer)
+	{
+		const TCHAR* C = (In.Chain == EAWGChain::Basic) ? TEXT("G")
+			: (In.Chain == EAWGChain::Power) ? TEXT("L") : TEXT("Y");
+		S += FString::Printf(TEXT("%s(%.0fms) "), C, (Now - In.Time) * 1000.f);
+	}
+	return S;
 }
 
 void AAWGFighterCharacter::DoAttack()
@@ -701,6 +896,7 @@ void AAWGFighterCharacter::UpdateAttack(float DeltaTime)
 				// resets both fighters. ActiveAttackData is a copy, so the rest of
 				// this function stays valid either way.
 				Opponent->ReceiveHit(this, ActiveAttackData);
+				ApplyHitstop(bRowValid ? ActiveRow.HitstopFrames : 5);
 				if (!bHasActiveAttack)
 				{
 					return;
@@ -709,15 +905,31 @@ void AAWGFighterCharacter::UpdateAttack(float DeltaTime)
 		}
 	}
 
-	// Combo cancel
-	if (bComboQueued && ComboIndex >= 0 && T >= ActiveAttackData.ComboCancelTime)
+	// Combo cancel: an explicit queue OR a buffered same-chain press taken at
+	// the cancel window — both keep the string flowing.
+	bool bWantsNext = bComboQueued;
+	if (!bWantsNext && ComboIndex >= 0 && T >= ActiveAttackData.ComboCancelTime)
+	{
+		for (const FAWGBufferedInput& In : InputBuffer)
+		{
+			if (In.Chain == ActiveChain)
+			{
+				bWantsNext = true;
+				break;
+			}
+		}
+	}
+	if (bWantsNext && ComboIndex >= 0 && T >= ActiveAttackData.ComboCancelTime)
 	{
 		const int32 Next = ComboIndex + 1;
 		if (const TArray<FAWGAttack>* Moves = GetActiveChainArray())
 		{
 			if (Next < Moves->Num())
 			{
-				StartAttack((*Moves)[Next], Next, ActiveChain);
+				InputBuffer.Reset();
+				FAWGAttack NextAttack = (*Moves)[Next];
+				ApplyRowOverride(NextAttack, ActiveChain, Next);
+				StartAttack(NextAttack, Next, ActiveChain);
 				return;
 			}
 		}

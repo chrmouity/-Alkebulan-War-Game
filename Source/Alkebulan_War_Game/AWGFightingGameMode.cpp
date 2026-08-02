@@ -125,8 +125,13 @@ void AAWGFightingGameMode::BeginPlay()
 		{
 			if (Fighter1 && !Fighter1->IsDead() && Phase == EAWGMatchPhase::Fighting)
 			{
-				Fighter1->StartChain(EAWGChain::Power);
-				UE_LOG(LogAWG, Warning, TEXT("AutoDuel: Meyo declenche son art de l'eau"));
+				// Alternate the basic string and the power chain so every
+				// capture session exercises both attack families.
+				static bool bFlip = false;
+				bFlip = !bFlip;
+				Fighter1->StartChain(bFlip ? EAWGChain::Basic : EAWGChain::Power);
+				UE_LOG(LogAWG, Warning, TEXT("AutoDuel: joueur declenche %s"),
+					bFlip ? TEXT("combo G") : TEXT("art L"));
 			}
 		}, 5.0f, true);
 	}
