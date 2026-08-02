@@ -1137,7 +1137,9 @@ void AAWGFighterCharacter::ReceiveHit(AAWGFighterCharacter* Attacker, const FAWG
 		Attacker->ComboHits++;
 		// Knockback away from the attacker
 		const FVector Dir = (GetActorLocation() - Attacker->GetActorLocation()).GetSafeNormal2D();
-		LaunchCharacter(Dir * Attack.Knockback.X + FVector(0, 0, Attack.Knockback.Y), true, true);
+		// Vertical pop capped: juggles stay readable, never stratospheric.
+		LaunchCharacter(Dir * Attack.Knockback.X
+			+ FVector(0, 0, FMath::Min(Attack.Knockback.Y, 320.f)), true, true);
 
 		// Camera shake on the attacker's view (player feel)
 		if (APlayerController* PC = Cast<APlayerController>(Attacker->GetController()))
