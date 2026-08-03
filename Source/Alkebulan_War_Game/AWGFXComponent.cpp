@@ -162,17 +162,22 @@ namespace AWGFX
 {
 	// Reglages d'effets pilotables depuis la console, sans recompilation.
 	//
-	// Les systemes des packs sont ACTIFS : ils sont la base artistique du projet.
+	// MASQUAGE ASSUME, PAS UN CORRECTIF (voir BUGS_OUVERTS.md, entree 1).
+	// awg.Inventaire a nomme les responsables des plaques noires : NS_Wind_Slash
+	// (materiau M_Wind_Slash, translucide unlit) et NS_Dirt_Explosion_Small.
+	// On les coupe le temps de la passe visuelle, pour disposer d'une image
+	// jugeable. Remettre les variables a 0 rejoue les effets et le bug.
+	// Note conservee du raisonnement precedent :
 	// Leurs plaques sombres venaient de deux causes identifiees par inventaire :
 	// les materiaux de refraction (translucides sans emission) et l'absence de
 	// SkyLight, qui laissait au noir toute matiere eclairee hors du soleil. Les
 	// deux sont corrigees cote assets, pas en eteignant les effets.
 	// Ces interrupteurs restent la pour isoler un effet suspect en direct.
-	static bool bDiagSansPoussiere = false;
+	static bool bDiagSansPoussiere = true;
 	static FAutoConsoleVariableRef CVarSansPoussiere(
 		TEXT("awg.SansPoussiere"), bDiagSansPoussiere,
 		TEXT("1 = ne pas jouer l'explosion de poussiere aux impacts"));
-	static bool bDiagSansVent = false;
+	static bool bDiagSansVent = true;
 	static FAutoConsoleVariableRef CVarSansVent(
 		TEXT("awg.SansVent"), bDiagSansVent,
 		TEXT("1 = ne pas jouer les rafales/slashes de vent Niagara"));
@@ -190,9 +195,11 @@ namespace AWGFX
 	static void Inventaire()
 	{
 		int32 n = 0;
-		for (TObjectIterator<UMeshComponent> It; It; ++It)
+		// Itere sur UPrimitiveComponent et non UMeshComponent : UNiagaraComponent
+		// n'est PAS un mesh, l'inventaire etait donc aveugle aux effets Niagara.
+		for (TObjectIterator<UPrimitiveComponent> It; It; ++It)
 		{
-			UMeshComponent* C = *It;
+			UPrimitiveComponent* C = *It;
 			if (!C || !C->GetWorld() || C->GetWorld()->WorldType != EWorldType::Game)
 			{
 				continue;
@@ -201,16 +208,32 @@ namespace AWGFX
 			{
 				continue;
 			}
+			const FVector L = C->GetComponentLocation();
+			const TCHAR* Etat = C->GetOwner()->IsActorBeingDestroyed()
+				? TEXT("EN DESTRUCTION") : TEXT("vivant");
+
+			// Un systeme Niagara n'a pas de materiau de slot : on nomme le systeme.
+			if (UNiagaraComponent* NC = Cast<UNiagaraComponent>(C))
+			{
+				UNiagaraSystem* Sys = NC->GetAsset();
+				UE_LOG(LogAWG, Warning,
+					TEXT("INV NIAGARA %s | systeme=%s | proprio=%s (%s) | actif=%d | echelle=%.1f | pos=(%.0f,%.0f,%.0f)"),
+					*NC->GetName(), Sys ? *Sys->GetName() : TEXT("-"),
+					*C->GetOwner()->GetName(), Etat, NC->IsActive() ? 1 : 0,
+					C->GetComponentScale().X, L.X, L.Y, L.Z);
+				++n;
+				continue;
+			}
+
 			UMaterialInterface* M = C->GetMaterial(0);
 			UMaterialInterface* Base = M;
 			while (UMaterialInstance* MI = Cast<UMaterialInstance>(Base))
 			{
 				Base = MI->Parent;
 			}
-			const FVector L = C->GetComponentLocation();
 			UE_LOG(LogAWG, Warning,
-				TEXT("INV %s | proprio=%s | echelle=%.1f | pos=(%.0f,%.0f,%.0f) | mat=%s | base=%s"),
-				*C->GetName(), *C->GetOwner()->GetName(),
+				TEXT("INV MESH %s | proprio=%s (%s) | echelle=%.1f | pos=(%.0f,%.0f,%.0f) | mat=%s | base=%s"),
+				*C->GetName(), *C->GetOwner()->GetName(), Etat,
 				C->GetComponentScale().X, L.X, L.Y, L.Z,
 				M ? *M->GetName() : TEXT("-"), Base ? *Base->GetName() : TEXT("-"));
 			++n;
