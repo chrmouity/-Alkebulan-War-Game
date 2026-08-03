@@ -350,9 +350,9 @@ void AAWGFighterCharacter::UpdateDuelCamera(float DeltaTime)
 		// midpoint so the player stays big in the foreground and the enemy
 		// stays on screen, Storm-style.
 		SpringArm->TargetOffset = FMath::VInterpTo(SpringArm->TargetOffset,
-			ToEnemy * 0.18f + FVector(0.f, 0.f, 30.f), DeltaTime, 4.f);
+			ToEnemy * 0.12f + FVector(0.f, 0.f, 20.f), DeltaTime, 4.f);
 		const float Dist = FVector::Dist(GetActorLocation(), Opponent->GetActorLocation());
-		const float TargetArm = FMath::Clamp(820.f + Dist * 0.40f, 820.f, 1500.f);
+		const float TargetArm = FMath::Clamp(400.f + Dist * 0.30f, 400.f, 860.f);
 		SpringArm->TargetArmLength = FMath::FInterpTo(SpringArm->TargetArmLength, TargetArm, DeltaTime, 3.f);
 	}
 	else
@@ -360,7 +360,7 @@ void AAWGFighterCharacter::UpdateDuelCamera(float DeltaTime)
 		Desired = GetActorRotation();
 	}
 	// Look down at the fighters so the camera clears the floor on slopes.
-	Desired.Pitch = -16.f;
+	Desired.Pitch = -9.f;
 
 	const FRotator Current = SpringArm->GetComponentRotation();
 	const FRotator NewRot = FMath::RInterpTo(Current, Desired, DeltaTime, 4.f);
