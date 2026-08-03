@@ -63,13 +63,17 @@ class Run:
 # --------------------------------------------------------------------------
 # Etape 1 : genese du modele (Meshy ou Tripo3D)
 # --------------------------------------------------------------------------
-def etape1_generer(run, prompt, fournisseur="meshy", style="sculpture"):
+def etape1_generer(run, prompt, fournisseur="meshy", style=None):
     k = cles()
     if fournisseur == "meshy":
         entete = {"Authorization": "Bearer %s" % k["meshy"],
                   "Content-Type": "application/json"}
-        corps = json.dumps({"mode": "preview", "prompt": prompt,
-                            "art_style": style}).encode()
+        # art_style n'accepte que "realistic" sur cette version de l'API : on ne
+        # l'envoie que s'il est explicitement demande, sinon Meshy refuse (400).
+        charge = {"mode": "preview", "prompt": prompt}
+        if style:
+            charge["art_style"] = style
+        corps = json.dumps(charge).encode()
         req = urllib.request.Request("https://api.meshy.ai/openapi/v2/text-to-3d",
                                      data=corps, headers=entete, method="POST")
         with urllib.request.urlopen(req, timeout=60) as r:
@@ -203,6 +207,7 @@ def main():
     ap.add_argument("prompt", nargs="?", help="description du modele a generer")
     ap.add_argument("--nom", required=False, default="Asset")
     ap.add_argument("--fournisseur", default="meshy", choices=["meshy", "tripo"])
+    ap.add_argument("--style", default=None, help="art_style Meshy (ex: realistic)")
     ap.add_argument("--depuis-glb", help="repartir d'un GLB deja telecharge")
     ap.add_argument("--sans-test", action="store_true")
     a = ap.parse_args()
@@ -211,7 +216,7 @@ def main():
 
     os.makedirs(RUNS, exist_ok=True)
     run = Run(a.nom, a.prompt or a.depuis_glb)
-    glb = a.depuis_glb or etape1_generer(run, a.prompt, a.fournisseur)
+    glb = a.depuis_glb or etape1_generer(run, a.prompt, a.fournisseur, a.style)
     fbx = etapes234_blender(run, glb)
     chemin_ue = etape5_importer(run, fbx)
     captures = [] if a.sans_test else etape6_tester(run)
