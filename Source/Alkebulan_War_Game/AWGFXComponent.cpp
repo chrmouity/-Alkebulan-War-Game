@@ -162,7 +162,8 @@ namespace AWGFX
 {
 	// Reglages d'effets pilotables depuis la console, sans recompilation.
 	//
-	// MASQUAGE ASSUME, PAS UN CORRECTIF (voir BUGS_OUVERTS.md, entree 1).
+	// Masquage RETIRE sur decision de Chris : on n'eteint aucun effet de pack,
+	// on corrige le rendu par Material Instance chez nous (voir BUGS_OUVERTS.md).
 	// awg.Inventaire a nomme les responsables des plaques noires : NS_Wind_Slash
 	// (materiau M_Wind_Slash, translucide unlit) et NS_Dirt_Explosion_Small.
 	// On les coupe le temps de la passe visuelle, pour disposer d'une image
@@ -173,11 +174,11 @@ namespace AWGFX
 	// SkyLight, qui laissait au noir toute matiere eclairee hors du soleil. Les
 	// deux sont corrigees cote assets, pas en eteignant les effets.
 	// Ces interrupteurs restent la pour isoler un effet suspect en direct.
-	static bool bDiagSansPoussiere = true;
+	static bool bDiagSansPoussiere = false;
 	static FAutoConsoleVariableRef CVarSansPoussiere(
 		TEXT("awg.SansPoussiere"), bDiagSansPoussiere,
 		TEXT("1 = ne pas jouer l'explosion de poussiere aux impacts"));
-	static bool bDiagSansVent = true;
+	static bool bDiagSansVent = false;
 	static FAutoConsoleVariableRef CVarSansVent(
 		TEXT("awg.SansVent"), bDiagSansVent,
 		TEXT("1 = ne pas jouer les rafales/slashes de vent Niagara"));
