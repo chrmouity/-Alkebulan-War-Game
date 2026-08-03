@@ -13,13 +13,13 @@ for i in range(16):
     if label in have:
         continue
     a = math.radians(i * 22.5)
-    w = eas.spawn_actor_from_object(cube, unreal.Vector(4500*math.cos(a), 4500*math.sin(a), 500.0),
+    w = eas.spawn_actor_from_object(cube, unreal.Vector(2800*math.cos(a), 2800*math.sin(a), 500.0),
                                     unreal.Rotator(0.0, 0.0, math.degrees(a)+90.0))
     w.set_actor_label(label)
     w.set_actor_scale3d(unreal.Vector(19.0, 0.3, 12.0))
     w.static_mesh_component.set_collision_profile_name("BlockAll")
     w.set_actor_hidden_in_game(True)
     n += 1
-unreal.log_warning("[AWG-MUR] %d murs invisibles a r=45 m" % n)
+unreal.log_warning("[AWG-MUR] %d murs invisibles a r=28 m" % n)
 les.save_current_level()
 unreal.log_warning("[AWG-MUR] DONE")
