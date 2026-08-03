@@ -3,7 +3,10 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Character.h"
 #include "AWGFighterDef.h"
+#include "AWGAttackData.h"
 #include "AWGFighterCharacter.generated.h"
+
+class UDataTable;
 
 class USpringArmComponent;
 class UCameraComponent;
@@ -33,6 +36,13 @@ enum class EAWGChain : uint8
 	Power,
 	/** [Y] fatal physical finisher */
 	Fatal
+};
+
+/** One buffered command: what the player asked for, and when. */
+struct FAWGBufferedInput
+{
+	EAWGChain Chain = EAWGChain::None;
+	float Time = 0.f;
 };
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FAWGOnFighterKO, class AAWGFighterCharacter*, Victim, class AAWGFighterCharacter*, Killer);
@@ -162,8 +172,39 @@ protected:
 	/** The chain currently driving the combo, or null for single moves. */
 	const TArray<FAWGAttack>* GetActiveChainArray() const;
 
-	/** Shared entry point for the three combo keys. */
+public:
+	/** Shared entry point for the three combo keys (public: the -AutoDuel
+	 * verification loop drives the player's power chain deterministically). */
 	void StartChain(EAWGChain Chain);
+
+	/** Queue a command for ~0.2 s: consumed at cancel windows and on recovery. */
+	void BufferInput(EAWGChain Chain);
+
+	// ---- debug overlay (F1) read-only access ----
+	FString DebugStateName() const;
+	FString DebugAttackInfo() const;   // row name + frame x/total (S/A/R)
+	FString DebugBufferInfo() const;
+	bool IsRowAttackActive() const { return bRowValid; }
+
+private:
+	/** Frame-data table (DT_Attacks): every timing editable without recompile. */
+	UPROPERTY() TObjectPtr<UDataTable> AttackTable;
+	/** Row anims preloaded at spawn: NEVER LoadSynchronous mid-fight. */
+	UPROPERTY() TMap<FName, TObjectPtr<UAnimSequenceBase>> RowAnimCache;
+	FAWGAttackRow ActiveRow;
+	FName ActiveRowName;
+	bool bRowValid = false;
+	float AttackFrameF = 0.f;   // current frame at 60 fps reference
+
+	TArray<FAWGBufferedInput> InputBuffer;
+	static constexpr float BufferWindow = 0.2f;
+
+	/** Row name convention: "<Short>_<G|L|Y><index+1>", e.g. "Meyo_G1". */
+	FName RowNameFor(EAWGChain Chain, int32 ComboIdx) const;
+	/** Overlay the DataTable row onto a legacy attack; false -> pure legacy. */
+	bool ApplyRowOverride(FAWGAttack& InOut, EAWGChain Chain, int32 ComboIdx);
+	void ApplyHitstop(int32 Frames);
+	bool ConsumeBufferedChain(EAWGChain& OutChain);
 	void FinishAttack();
 	void UpdateAttack(float DeltaTime);
 	void UpdateLocomotionAnim();

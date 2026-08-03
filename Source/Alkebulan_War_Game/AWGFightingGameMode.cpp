@@ -7,6 +7,8 @@
 #include "AWGPlayerController.h"
 #include "EngineUtils.h"
 #include "GameFramework/PlayerStart.h"
+#include "Engine/DirectionalLight.h"
+#include "Components/DirectionalLightComponent.h"
 #include "Kismet/GameplayStatics.h"
 
 AAWGFightingGameMode::AAWGFightingGameMode()
@@ -58,6 +60,20 @@ void AAWGFightingGameMode::BeginPlay()
 		*Spawn1.GetLocation().ToCompactString(), *Spawn2.GetLocation().ToCompactString(),
 		Starts.Num());
 
+	// Runtime ground truth on the sun: what the PLAYERS actually see.
+	for (TActorIterator<ADirectionalLight> It(GetWorld()); It; ++It)
+	{
+		const FRotator R = (*It)->GetActorRotation();
+		float Lux = 0.f;
+		if (const UDirectionalLightComponent* C =
+			Cast<UDirectionalLightComponent>((*It)->GetLightComponent()))
+		{
+			Lux = C->Intensity;
+		}
+		UE_LOG(LogAWG, Warning, TEXT("SOLEIL runtime '%s': pitch=%.0f yaw=%.0f roll=%.0f lux=%.0f"),
+			*(*It)->GetActorLabel(), R.Pitch, R.Yaw, R.Roll, Lux);
+	}
+
 	// Face each other.
 	const FVector A = Spawn1.GetLocation(), B = Spawn2.GetLocation();
 	Spawn1.SetRotation(FRotationMatrix::MakeFromX((B - A).GetSafeNormal2D()).ToQuat());
@@ -88,6 +104,37 @@ void AAWGFightingGameMode::BeginPlay()
 
 	SelectIndex = 0;
 	SetPhase(EAWGMatchPhase::CharacterSelect, 0.f, TEXT("CHOISIS TON COMBATTANT"));
+
+	// -AutoDuel: the automated verification loop starts the fight by itself —
+	// captures no longer depend on focus-sensitive key injection.
+	if (FParse::Param(FCommandLine::Get(), TEXT("AutoDuel")))
+	{
+		FTimerHandle Th;
+		GetWorldTimerManager().SetTimer(Th, [this]()
+		{
+			SelectLockout = 0.f;
+			ConfirmSelection();
+			UE_LOG(LogAWG, Warning, TEXT("AutoDuel: combat lance automatiquement"));
+		}, 2.0f, false);
+
+		// The verification loop also drives the PLAYER: a full power chain
+		// every few seconds, so Meyo's water arts and her cinematic ultimate
+		// fire deterministically in front of the capture.
+		FTimerHandle ThPower;
+		GetWorldTimerManager().SetTimer(ThPower, [this]()
+		{
+			if (Fighter1 && !Fighter1->IsDead() && Phase == EAWGMatchPhase::Fighting)
+			{
+				// Alternate the basic string and the power chain so every
+				// capture session exercises both attack families.
+				static bool bFlip = false;
+				bFlip = !bFlip;
+				Fighter1->StartChain(bFlip ? EAWGChain::Basic : EAWGChain::Power);
+				UE_LOG(LogAWG, Warning, TEXT("AutoDuel: joueur declenche %s"),
+					bFlip ? TEXT("combo G") : TEXT("art L"));
+			}
+		}, 5.0f, true);
+	}
 }
 
 void AAWGFightingGameMode::MoveSelection(int32 Delta)

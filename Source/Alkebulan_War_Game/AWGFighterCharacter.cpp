@@ -1,6 +1,7 @@
 #include "AWGFighterCharacter.h"
 #include "Alkebulan_War_Game.h"
 #include "AWGProjectile.h"
+#include "AWGUltimateBeast.h"
 #include "Camera/CameraComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -31,13 +32,13 @@ AAWGFighterCharacter::AAWGFighterCharacter()
 	SpringArm = CreateDefaultSubobject<USpringArmComponent>(TEXT("SpringArm"));
 	SpringArm->SetupAttachment(RootComponent);
 	SpringArm->TargetArmLength = 650.f;
-	SpringArm->SocketOffset = FVector(0.f, 0.f, 190.f);
+	SpringArm->SocketOffset = FVector(0.f, 0.f, 150.f);
 	SpringArm->bUsePawnControlRotation = false;
 	SpringArm->bInheritPitch = false;
 	SpringArm->bInheritYaw = false;
 	SpringArm->bInheritRoll = false;
 	SpringArm->bEnableCameraLag = true;
-	SpringArm->CameraLagSpeed = 8.f;
+	SpringArm->CameraLagSpeed = 13.f; // keep up with launches: never lose the fighter
 	SpringArm->TargetArmLength = 780.f;
 	// Keep the probe on so the camera never ends up inside arena geometry, but
 	// keep it thin so ordinary props barely disturb the duel framing.
@@ -79,8 +80,50 @@ void AAWGFighterCharacter::InitFighter(UAWGFighterDef* InDef)
 		GetMesh()->SetRelativeLocation(FVector(0.f, 0.f, Def->MeshZOffset));
 		GetMesh()->SetRelativeRotation(FRotator(0.f, Def->MeshYawOffset, 0.f));
 		GetMesh()->SetRelativeScale3D(FVector(Def->MeshScale));
+		// Meshy meshes with tiny native units (Meyo: rawH 1.7 scaled x105) keep
+		// ref-pose culling bounds far smaller than their animated body — the
+		// renderer then culls the fighter MID-MOVE and she "vanishes randomly".
+		GetMesh()->SetBoundsScale(6.f);
 	}
 	GetCharacterMovement()->MaxWalkSpeed = Def->RunSpeed;
+
+	// Frame data lives in the editor, not in code: designers tune every timing
+	// in DT_Attacks without recompiling.
+	AttackTable = LoadObject<UDataTable>(nullptr, TEXT("/Game/Data/DT_Attacks.DT_Attacks"));
+	UE_LOG(LogAWG, Warning, TEXT("%s: DT_Attacks %s"), *GetName(),
+		AttackTable ? TEXT("charge") : TEXT("ABSENT (fallback legacy)"));
+
+	// Preload every row anim for THIS fighter now, with a named log per asset:
+	// a corrupt or missing anim shows up here at spawn, never as a mid-fight
+	// synchronous load (which is exactly what crashed the first slice run).
+	RowAnimCache.Reset();
+	if (AttackTable)
+	{
+		FString Short = Def->GetName();
+		Short.RemoveFromStart(TEXT("DA_Fighter_"));
+		for (const FName& RowName : AttackTable->GetRowNames())
+		{
+			if (!RowName.ToString().StartsWith(Short + TEXT("_")))
+			{
+				continue;
+			}
+			const FAWGAttackRow* Row =
+				AttackTable->FindRow<FAWGAttackRow>(RowName, TEXT("AWG"), false);
+			if (!Row)
+			{
+				continue;
+			}
+			UE_LOG(LogAWG, Warning, TEXT("  precharge %s -> %s"),
+				*RowName.ToString(), *Row->Anim.ToString());
+			UAnimSequenceBase* A = Row->Anim.LoadSynchronous();
+			UE_LOG(LogAWG, Warning, TEXT("  precharge %s : %s"),
+				*RowName.ToString(), A ? TEXT("OK") : TEXT("NULL"));
+			if (A)
+			{
+				RowAnimCache.Add(RowName, A);
+			}
+		}
+	}
 
 	if (FX)
 	{
@@ -233,6 +276,16 @@ void AAWGFighterCharacter::Tick(float DeltaTime)
 		UpdateLocomotionAnim();
 	}
 
+	// A press remembered during an attack or stun fires the moment we recover.
+	if (State == EAWGFighterState::Neutral)
+	{
+		EAWGChain Buffered;
+		if (ConsumeBufferedChain(Buffered))
+		{
+			StartChain(Buffered);
+		}
+	}
+
 	UpdateDuelCamera(DeltaTime);
 }
 
@@ -244,30 +297,48 @@ void AAWGFighterCharacter::UpdateDuelCamera(float DeltaTime)
 		return;
 	}
 
-	FRotator Desired;
+	if (!Camera)
+	{
+		return;
+	}
+
+	// STORM-STYLE DUEL CAMERA: shoulder-biased but duel-framing — behind the
+	// player, offset to the side, low and close, aiming at a point between the
+	// fighters so BOTH stay readable at any separation. Never collides.
+	FVector CamTarget;
+	FVector LookAt;
 	if (Opponent)
 	{
-		// Sit behind the player, looking over its shoulder toward the opponent.
-		FVector ToEnemy = Opponent->GetActorLocation() - GetActorLocation();
-		ToEnemy.Z = 0.f;
-		Desired = ToEnemy.SizeSquared() > 1.f ? ToEnemy.Rotation() : GetActorRotation();
+		const FVector A = GetActorLocation();
+		const FVector B = Opponent->GetActorLocation();
+		FVector Axis = B - A;
+		Axis.Z = 0.f;
+		const float Dist = FMath::Max(1.f, Axis.Size());
+		const FVector Dir = Axis / Dist;
+		const FVector Side = FVector::CrossProduct(FVector::UpVector, Dir);
 
-		// Pull back further when the fighters separate, for a wide duel frame
-		// that always keeps BOTH fighters and their powers on screen.
-		const float Dist = FVector::Dist(GetActorLocation(), Opponent->GetActorLocation());
-		const float TargetArm = FMath::Clamp(780.f + Dist * 0.45f, 780.f, 1600.f);
-		SpringArm->TargetArmLength = FMath::FInterpTo(SpringArm->TargetArmLength, TargetArm, DeltaTime, 3.f);
+		// Behind the player along the duel axis, pushed to the side: classic
+		// fighting-game three-quarter framing.
+		const float Back = FMath::Clamp(300.f + Dist * 0.35f, 300.f, 820.f);
+		const float Lateral = FMath::Clamp(120.f + Dist * 0.22f, 120.f, 420.f);
+		const float Height = FMath::Clamp(140.f + Dist * 0.10f, 140.f, 280.f);
+		CamTarget = A - Dir * Back + Side * Lateral + FVector(0, 0, Height);
+
+		// Aim between the fighters, slightly toward the enemy, chest height.
+		LookAt = FMath::Lerp(A, B, 0.42f) + FVector(0, 0, 95.f);
 	}
 	else
 	{
-		Desired = GetActorRotation();
+		CamTarget = GetActorLocation() - GetActorForwardVector() * 420.f
+			+ FVector(0, 0, 180.f);
+		LookAt = GetActorLocation() + FVector(0, 0, 90.f);
 	}
-	// Look down at the fighters so the camera clears the floor on slopes.
-	Desired.Pitch = -18.f;
 
-	const FRotator Current = SpringArm->GetComponentRotation();
-	const FRotator NewRot = FMath::RInterpTo(Current, Desired, DeltaTime, 4.f);
-	SpringArm->SetWorldRotation(NewRot);
+	const FVector NewLoc = FMath::VInterpTo(Camera->GetComponentLocation(),
+		CamTarget, DeltaTime, 5.f);
+	const FRotator NewRot = FMath::RInterpTo(Camera->GetComponentRotation(),
+		(LookAt - NewLoc).Rotation(), DeltaTime, 6.f);
+	Camera->SetWorldLocationAndRotation(NewLoc, NewRot);
 }
 
 void AAWGFighterCharacter::FaceOpponent(float DeltaTime)
@@ -381,6 +452,9 @@ void AAWGFighterCharacter::StartChain(EAWGChain Chain)
 	// different chain key mid-combo is ignored, so the choreography stays clean.
 	if (State == EAWGFighterState::Attacking)
 	{
+		// ~0.2 s input buffer: the press is remembered and consumed at the
+		// cancel window (same chain) or on recovery (any chain).
+		BufferInput(Chain);
 		if (bHasActiveAttack && ActiveChain == Chain && ComboIndex >= 0
 			&& ComboIndex + 1 < Moves->Num())
 		{
@@ -390,6 +464,7 @@ void AAWGFighterCharacter::StartChain(EAWGChain Chain)
 	}
 	if (State != EAWGFighterState::Neutral)
 	{
+		BufferInput(Chain);
 		return;
 	}
 
@@ -403,7 +478,183 @@ void AAWGFighterCharacter::StartChain(EAWGChain Chain)
 		Chakra -= Def->PowerComboChakraCost;
 	}
 
-	StartAttack((*Moves)[0], 0, Chain);
+	FAWGAttack First = (*Moves)[0];
+	ApplyRowOverride(First, Chain, 0);
+	StartAttack(First, 0, Chain);
+}
+
+FName AAWGFighterCharacter::RowNameFor(EAWGChain Chain, int32 ComboIdx) const
+{
+	if (!Def)
+	{
+		return NAME_None;
+	}
+	// "DA_Fighter_Meyo" -> "Meyo_G1"
+	FString Short = Def->GetName();
+	Short.RemoveFromStart(TEXT("DA_Fighter_"));
+	const TCHAR* C = (Chain == EAWGChain::Basic) ? TEXT("G")
+		: (Chain == EAWGChain::Power) ? TEXT("L") : TEXT("Y");
+	return FName(*FString::Printf(TEXT("%s_%s%d"), *Short, C, ComboIdx + 1));
+}
+
+bool AAWGFighterCharacter::ApplyRowOverride(FAWGAttack& InOut, EAWGChain Chain, int32 ComboIdx)
+{
+	bRowValid = false;
+	if (!AttackTable)
+	{
+		return false;
+	}
+	const FName RowName = RowNameFor(Chain, ComboIdx);
+	const FAWGAttackRow* Row =
+		AttackTable->FindRow<FAWGAttackRow>(RowName, TEXT("AWG"), false);
+	if (!Row || Row->TotalFrames() <= 0)
+	{
+		return false;
+	}
+
+	// Designers own the FEEL: every timing below is table-driven at 60 fps and
+	// the animation is time-stretched to fit the designed duration exactly.
+	// Anims come from the spawn-time cache only — zero mid-fight loads.
+	if (const TObjectPtr<UAnimSequenceBase>* Cached = RowAnimCache.Find(RowName))
+	{
+		InOut.Anim = *Cached;
+	}
+	if (!InOut.Anim)
+	{
+		return false;
+	}
+	const float TotalSec = Row->TotalFrames() / 60.f;
+	const float Frames = (float)Row->TotalFrames();
+	InOut.Damage = Row->Damage;
+	InOut.Knockback = Row->Knockback;
+	InOut.Range = Row->Range;
+	InOut.HitStun = Row->HitstunFrames / 60.f;
+	InOut.ChakraCost = Row->ChakraCost;
+	InOut.HitWindowStart = Row->StartupFrames / Frames;
+	InOut.HitWindowEnd = (Row->StartupFrames + Row->ActiveFrames) / Frames;
+	InOut.ComboCancelTime = FMath::Clamp(Row->CancelFrame / Frames, 0.f, 1.f);
+	InOut.PlayRate = FMath::Max(0.05f,
+		InOut.Anim->GetPlayLength() / FMath::Max(0.05f, TotalSec));
+
+	ActiveRow = *Row;
+	ActiveRowName = RowName;
+	bRowValid = true;
+	return true;
+}
+
+void AAWGFighterCharacter::BufferInput(EAWGChain Chain)
+{
+	if (Chain == EAWGChain::None || !GetWorld())
+	{
+		return;
+	}
+	FAWGBufferedInput In;
+	In.Chain = Chain;
+	In.Time = GetWorld()->GetTimeSeconds();
+	InputBuffer.Add(In);
+	// keep it tiny: expired entries are pruned on consumption
+	if (InputBuffer.Num() > 6)
+	{
+		InputBuffer.RemoveAt(0);
+	}
+}
+
+bool AAWGFighterCharacter::ConsumeBufferedChain(EAWGChain& OutChain)
+{
+	if (!GetWorld())
+	{
+		return false;
+	}
+	const float Now = GetWorld()->GetTimeSeconds();
+	for (int32 i = InputBuffer.Num() - 1; i >= 0; --i)
+	{
+		if (Now - InputBuffer[i].Time > BufferWindow)
+		{
+			InputBuffer.RemoveAt(i);
+		}
+	}
+	if (InputBuffer.Num() == 0)
+	{
+		return false;
+	}
+	OutChain = InputBuffer[0].Chain;
+	InputBuffer.RemoveAt(0);
+	return true;
+}
+
+void AAWGFighterCharacter::ApplyHitstop(int32 Frames)
+{
+	if (Frames <= 0)
+	{
+		return;
+	}
+	// Both fighters freeze for a few frames on contact: the blow WEIGHS.
+	const float Seconds = Frames / 60.f;
+	CustomTimeDilation = 0.05f;
+	if (Opponent)
+	{
+		Opponent->CustomTimeDilation = 0.05f;
+	}
+	FTimerHandle Th;
+	GetWorldTimerManager().SetTimer(Th, [this]()
+	{
+		CustomTimeDilation = 1.f;
+		if (Opponent)
+		{
+			Opponent->CustomTimeDilation = 1.f;
+		}
+	}, Seconds, false);
+}
+
+FString AAWGFighterCharacter::DebugStateName() const
+{
+	switch (State)
+	{
+	case EAWGFighterState::Neutral: return TEXT("Neutral");
+	case EAWGFighterState::Attacking: return TEXT("Attack");
+	case EAWGFighterState::HitStun: return TEXT("HitStun");
+	case EAWGFighterState::Blocking: return TEXT("Block");
+	case EAWGFighterState::Dashing: return TEXT("Dash");
+	case EAWGFighterState::Channeling: return TEXT("Channel");
+	case EAWGFighterState::Dead: return TEXT("Dead");
+	}
+	return TEXT("?");
+}
+
+FString AAWGFighterCharacter::DebugAttackInfo() const
+{
+	if (State != EAWGFighterState::Attacking || !bHasActiveAttack)
+	{
+		return TEXT("-");
+	}
+	const float T = (AttackDuration > 0.f) ? AttackTime / AttackDuration : 0.f;
+	if (bRowValid)
+	{
+		const int32 Frame = FMath::FloorToInt(T * ActiveRow.TotalFrames());
+		return FString::Printf(TEXT("%s  f%d/%d  (S%d A%d R%d, cancel f%d)"),
+			*ActiveRowName.ToString(), Frame, ActiveRow.TotalFrames(),
+			ActiveRow.StartupFrames, ActiveRow.ActiveFrames,
+			ActiveRow.RecoveryFrames, ActiveRow.CancelFrame);
+	}
+	return FString::Printf(TEXT("%s (legacy)  t=%.0f%%"),
+		*ActiveAttackData.Name.ToString(), T * 100.f);
+}
+
+FString AAWGFighterCharacter::DebugBufferInfo() const
+{
+	if (InputBuffer.Num() == 0 || !GetWorld())
+	{
+		return TEXT("vide");
+	}
+	const float Now = GetWorld()->GetTimeSeconds();
+	FString S;
+	for (const FAWGBufferedInput& In : InputBuffer)
+	{
+		const TCHAR* C = (In.Chain == EAWGChain::Basic) ? TEXT("G")
+			: (In.Chain == EAWGChain::Power) ? TEXT("L") : TEXT("Y");
+		S += FString::Printf(TEXT("%s(%.0fms) "), C, (Now - In.Time) * 1000.f);
+	}
+	return S;
 }
 
 void AAWGFighterCharacter::DoAttack()
@@ -611,6 +862,22 @@ void AAWGFighterCharacter::UpdateAttack(float DeltaTime)
 	if (!bProjectileSpawned && ActiveAttackData.ProjectileSpawnTime >= 0.f && T >= ActiveAttackData.ProjectileSpawnTime)
 	{
 		bProjectileSpawned = true;
+
+		// The ultimate is not a projectile: it is a staged cinematic — the
+		// creature is born from its caster, hunts along a spline and strikes.
+		if (ActiveAttackData.bLaunchesApparition && Def && Def->FX.ApparitionSkel)
+		{
+			FActorSpawnParameters BP;
+			BP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+			BP.Owner = this;
+			if (AAWGUltimateBeast* Beast = GetWorld()->SpawnActor<AAWGUltimateBeast>(
+				AAWGUltimateBeast::StaticClass(), GetActorLocation(), GetActorRotation(), BP))
+			{
+				Beast->InitBeast(this, Opponent, ActiveAttackData, Def->FX);
+			}
+			return;
+		}
+
 		UClass* ProjClass = ActiveAttackData.ProjectileClass
 			? ActiveAttackData.ProjectileClass.Get()
 			: AAWGProjectile::StaticClass();
@@ -677,6 +944,7 @@ void AAWGFighterCharacter::UpdateAttack(float DeltaTime)
 				// resets both fighters. ActiveAttackData is a copy, so the rest of
 				// this function stays valid either way.
 				Opponent->ReceiveHit(this, ActiveAttackData);
+				ApplyHitstop(bRowValid ? ActiveRow.HitstopFrames : 5);
 				if (!bHasActiveAttack)
 				{
 					return;
@@ -685,15 +953,31 @@ void AAWGFighterCharacter::UpdateAttack(float DeltaTime)
 		}
 	}
 
-	// Combo cancel
-	if (bComboQueued && ComboIndex >= 0 && T >= ActiveAttackData.ComboCancelTime)
+	// Combo cancel: an explicit queue OR a buffered same-chain press taken at
+	// the cancel window — both keep the string flowing.
+	bool bWantsNext = bComboQueued;
+	if (!bWantsNext && ComboIndex >= 0 && T >= ActiveAttackData.ComboCancelTime)
+	{
+		for (const FAWGBufferedInput& In : InputBuffer)
+		{
+			if (In.Chain == ActiveChain)
+			{
+				bWantsNext = true;
+				break;
+			}
+		}
+	}
+	if (bWantsNext && ComboIndex >= 0 && T >= ActiveAttackData.ComboCancelTime)
 	{
 		const int32 Next = ComboIndex + 1;
 		if (const TArray<FAWGAttack>* Moves = GetActiveChainArray())
 		{
 			if (Next < Moves->Num())
 			{
-				StartAttack((*Moves)[Next], Next, ActiveChain);
+				InputBuffer.Reset();
+				FAWGAttack NextAttack = (*Moves)[Next];
+				ApplyRowOverride(NextAttack, ActiveChain, Next);
+				StartAttack(NextAttack, Next, ActiveChain);
 				return;
 			}
 		}
@@ -819,6 +1103,20 @@ void AAWGFighterCharacter::ReceiveHit(AAWGFighterCharacter* Attacker, const FAWG
 		{
 			PC->PlayerCameraManager->StartCameraShake(UAWGHitCameraShake::StaticClass(), Attack.HitShake);
 		}
+
+		// Hit-stop: both fighters freeze a few frames on contact. This is what
+		// makes a strike feel like it LANDED instead of passing through.
+		const float Freeze = FMath::Clamp(0.05f + Attack.Damage * 0.003f, 0.05f, 0.14f);
+		CustomTimeDilation = 0.05f;
+		Attacker->CustomTimeDilation = 0.05f;
+		FTimerHandle StopH;
+		TWeakObjectPtr<AAWGFighterCharacter> WeakMe(this);
+		TWeakObjectPtr<AAWGFighterCharacter> WeakAtk(Attacker);
+		GetWorldTimerManager().SetTimer(StopH, FTimerDelegate::CreateLambda([WeakMe, WeakAtk]()
+		{
+			if (WeakMe.IsValid()) { WeakMe->CustomTimeDilation = 1.f; }
+			if (WeakAtk.IsValid()) { WeakAtk->CustomTimeDilation = 1.f; }
+		}), Freeze, false);
 	}
 
 	if (Health <= 0.f)

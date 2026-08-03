@@ -15,7 +15,7 @@ public class Alkebulan_War_Game : ModuleRules
 			"EnhancedInput",
 			"AIModule",
 			"NavigationSystem",
-			"EngineCameras"
+			"EngineCameras", "Niagara"
 		});
 	}
 }
