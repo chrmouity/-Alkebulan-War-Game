@@ -60,9 +60,6 @@ class ALKEBULAN_WAR_GAME_API UAWGFXComponent : public USceneComponent
 {
 	GENERATED_BODY()
 
-	/** The cinematic ultimate drives sprays and debris through the pool. */
-	friend class AAWGUltimateBeast;
-
 public:
 	UAWGFXComponent();
 
@@ -122,9 +119,6 @@ public:
 	/** Shared with projectiles so every effect uses the same energy look. */
 	static UMaterialInterface* LoadEnergyMaterial();
 
-	/** Living-body material for the summoned creatures (flow UVs, dissolve). */
-	static UMaterialInterface* LoadCreatureMaterial();
-
 	/**
 	 * The biggest sRGB map on a material — its base colour. Used to keep a mesh's
 	 * own artwork visible through the energy shader instead of replacing it with
@@ -145,12 +139,6 @@ protected:
 	UPROPERTY() FAWGElementFX FX;
 
 	UPROPERTY() TObjectPtr<UStaticMesh> SphereMesh = nullptr;
-	/** Flat card for Storm-style splash shards (billboarded in UpdateMotes). */
-	UPROPERTY() TObjectPtr<UStaticMesh> PlaneMesh = nullptr;
-	/** Storm building blocks: crescent blade, slash sweep sheet, impact star. */
-	UPROPERTY() TObjectPtr<UStaticMesh> CroissantMesh = nullptr;
-	UPROPERTY() TObjectPtr<UStaticMesh> ArcSheetMesh = nullptr;
-	UPROPERTY() TObjectPtr<UStaticMesh> EtoileMesh = nullptr;
 	UPROPERTY() TObjectPtr<UMaterialInterface> EnergyMaterial = nullptr;
 
 	UPROPERTY() TArray<FAWGMote> Motes;
@@ -207,39 +195,20 @@ protected:
 
 	/** Looping chakra hum while the heal aura channels. */
 	UPROPERTY() TObjectPtr<UAudioComponent> AuraSound = nullptr;
-
-	/** Pro Niagara layers (free packs are the base, never rebuilt):
-	 *  whirlwind wrapping the manifested apparition, airflow bound to the
-	 *  striking hands — effects FOLLOW the skeleton, they never orbit. */
-	UPROPERTY() TObjectPtr<class UNiagaraComponent> AuraWindComp = nullptr;
-	UPROPERTY() TArray<TObjectPtr<class UNiagaraComponent>> LimbWindComps;
 	float HealAuraAccum = 0.f;
 	float AuraBlend = 0.f;
 	float AuraPulse = 0.f;
 	float GroundFXAccum = 0.f;
-	float SecondaryFXAccum = 0.f;
 
 	// --- helpers ---
 	USkeletalMeshComponent* GetOwnerMesh() const;
 	bool GetLimbLocation(int32 LimbIndex, FVector& Out) const;
 
 	FAWGMote* AcquireMote();
-	FAWGMote* SpawnMote(const FVector& Loc, const FVector& StartScale, const FVector& EndScale,
+	void SpawnMote(const FVector& Loc, const FVector& StartScale, const FVector& EndScale,
 		float Life, const FLinearColor& Color,
 		const FVector& Velocity = FVector::ZeroVector,
 		float Gravity = 0.f, float SpinRate = 0.f, UStaticMesh* Override = nullptr);
-
-public:
-	/** Storm card with an EXPLICIT orientation (slash arcs, impact stars...). */
-	void SpawnCard(const FVector& Loc, const FRotator& Rot, const FVector& StartScale,
-		const FVector& EndScale, float Life, const FLinearColor& Color,
-		UStaticMesh* Mesh, const FVector& Velocity = FVector::ZeroVector,
-		float SpinRate = 0.f);
-	UStaticMesh* GetCroissantMesh() const { return CroissantMesh; }
-	UStaticMesh* GetEtoileMesh() const { return EtoileMesh; }
-	UStaticMesh* GetArcSheetMesh() const { return ArcSheetMesh; }
-
-private:
 	void UpdateMotes(float DeltaTime);
 
 	void SpawnClone();

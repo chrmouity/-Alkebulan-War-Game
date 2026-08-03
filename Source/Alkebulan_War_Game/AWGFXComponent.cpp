@@ -5,7 +5,6 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "Animation/AnimSequenceBase.h"
-#include "Animation/AnimSingleNodeInstance.h"
 #include "Components/MeshComponent.h"
 #include "Engine/Texture2D.h"
 #include "Engine/StaticMesh.h"
@@ -13,45 +12,8 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Components/AudioComponent.h"
 #include "Kismet/GameplayStatics.h"
-#include "NiagaraComponent.h"
-#include "NiagaraFunctionLibrary.h"
-#include "NiagaraSystem.h"
 #include "Sound/SoundBase.h"
 #include "UObject/ConstructorHelpers.h"
-
-namespace AWGNiagara
-{
-	// The free packs are the base layer now: professional systems, adapted —
-	// never rebuilt. Loaded lazily so a missing pack degrades gracefully.
-	static UNiagaraSystem* Load(const TCHAR* Path)
-	{
-		return LoadObject<UNiagaraSystem>(nullptr, Path);
-	}
-	static UNiagaraSystem* DirtHit()
-	{
-		return Load(TEXT("/Game/NiagaraExamples/FX_Explosions/NS_Dirt_Explosion_Small.NS_Dirt_Explosion_Small"));
-	}
-	static UNiagaraSystem* WindSlash()
-	{
-		return Load(TEXT("/Game/VFX_Wind_Pack/VFX_Niagara/NS_Wind_Slash.NS_Wind_Slash"));
-	}
-	static UNiagaraSystem* WindWhirlwind()
-	{
-		return Load(TEXT("/Game/VFX_Wind_Pack/VFX_Niagara/NS_Wind_Whirlwind.NS_Wind_Whirlwind"));
-	}
-	static UNiagaraSystem* WindBurst()
-	{
-		return Load(TEXT("/Game/VFX_Wind_Pack/VFX_Niagara/NS_Wind_Burst.NS_Wind_Burst"));
-	}
-	static UNiagaraSystem* WindTornado()
-	{
-		return Load(TEXT("/Game/VFX_Wind_Pack/VFX_Niagara/NS_Wind_Tornado.NS_Wind_Tornado"));
-	}
-	static UNiagaraSystem* WindExplosion()
-	{
-		return Load(TEXT("/Game/VFX_Wind_Pack/VFX_Niagara/NS_Wind_Explosion.NS_Wind_Explosion"));
-	}
-}
 
 namespace AWGFX
 {
@@ -116,25 +78,6 @@ UMaterialInterface* UAWGFXComponent::LoadEnergyMaterial()
 	return nullptr;
 }
 
-UMaterialInterface* UAWGFXComponent::LoadCreatureMaterial()
-{
-	// V2 samples the authored texture pack (flow streaks, foam bands, caustics,
-	// wind ribbons) — crisp AAA shapes instead of soft runtime noise.
-	static const TCHAR* Paths[] = {
-		TEXT("/Game/FX/Materials/M_AWG_ToonFXV1.M_AWG_ToonFXV1"),
-		TEXT("/Game/FX/Materials/M_AWG_CreatureV2.M_AWG_CreatureV2"),
-		TEXT("/Game/FX/Materials/M_AWG_CreatureV1.M_AWG_CreatureV1"),
-	};
-	for (const TCHAR* P : Paths)
-	{
-		if (UMaterialInterface* M = LoadObject<UMaterialInterface>(nullptr, P))
-		{
-			return M;
-		}
-	}
-	return LoadEnergyMaterial();
-}
-
 UAWGFXComponent::UAWGFXComponent()
 {
 	PrimaryComponentTick.bCanEverTick = true;
@@ -146,11 +89,6 @@ UAWGFXComponent::UAWGFXComponent()
 	{
 		SphereMesh = Sphere.Object;
 	}
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> Plane(TEXT("/Engine/BasicShapes/Plane.Plane"));
-	if (Plane.Succeeded())
-	{
-		PlaneMesh = Plane.Object;
-	}
 }
 
 void UAWGFXComponent::BeginPlay()
@@ -158,34 +96,6 @@ void UAWGFXComponent::BeginPlay()
 	Super::BeginPlay();
 	EnergyMaterial = LoadEnergyMaterial();
 	LastLimbPos.SetNumZeroed(AWGFX::NumLimbs);
-	CroissantMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/FX/Cards/SM_Croissant.SM_Croissant"));
-	ArcSheetMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/FX/Cards/SM_ArcSheet.SM_ArcSheet"));
-	EtoileMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/FX/Cards/SM_Etoile.SM_Etoile"));
-}
-
-void UAWGFXComponent::SpawnCard(const FVector& Loc, const FRotator& Rot,
-	const FVector& StartScale, const FVector& EndScale, float Life,
-	const FLinearColor& Color, UStaticMesh* Mesh, const FVector& Velocity, float SpinRate)
-{
-	FAWGMote* M = SpawnMote(Loc, StartScale, EndScale, Life, Color, Velocity, 0.f,
-		SpinRate, Mesh ? Mesh : PlaneMesh.Get());
-	if (!M || !M->Comp)
-	{
-		return;
-	}
-	M->Comp->SetWorldRotation(Rot);
-	if (M->MID)
-	{
-		// solid Storm shape: the card silhouette carries the read
-		if (UTexture2D* Foam = LoadObject<UTexture2D>(nullptr,
-			TEXT("/Game/FX/Textures/T_FoamShapes.T_FoamShapes")))
-		{
-			M->MID->SetTextureParameterValue(TEXT("PatternTex"), Foam);
-		}
-		M->MID->SetScalarParameterValue(TEXT("UVTile"), 0.30f);
-		M->MID->SetScalarParameterValue(TEXT("FlowSpeed"), 0.f);
-		M->MID->SetScalarParameterValue(TEXT("EmissiveNits"), 9500.f);
-	}
 }
 
 void UAWGFXComponent::Configure(const FAWGElementFX& InFX)
@@ -245,7 +155,7 @@ void UAWGFXComponent::Configure(const FAWGElementFX& InFX)
 			ApparitionMID->SetScalarParameterValue(TEXT("FlowSpeed"), FlowSpeed);
 			ApparitionMID->SetScalarParameterValue(TEXT("Foam"), FX.Element == EAWGElement::Water ? 1.f : 0.28f);
 			ApparitionMID->SetScalarParameterValue(TEXT("Refract"), FX.Element == EAWGElement::Water ? 0.65f : 0.12f);
-			ApparitionMID->SetScalarParameterValue(TEXT("EmissiveNits"), 7200.f);
+			ApparitionMID->SetScalarParameterValue(TEXT("EmissiveNits"), 40.f);
 			for (int32 i = 0; i < ApparitionComp->GetNumMaterials(); ++i)
 			{
 				ApparitionComp->SetMaterial(i, ApparitionMID);
@@ -271,7 +181,7 @@ void UAWGFXComponent::Configure(const FAWGElementFX& InFX)
 			CoilMID->SetScalarParameterValue(TEXT("FlowSpeed"), FlowSpeed);
 			CoilMID->SetScalarParameterValue(TEXT("Foam"), FX.Element == EAWGElement::Water ? 1.f : 0.28f);
 			CoilMID->SetScalarParameterValue(TEXT("Refract"), FX.Element == EAWGElement::Water ? 0.65f : 0.12f);
-			CoilMID->SetScalarParameterValue(TEXT("EmissiveNits"), 7200.f);
+			CoilMID->SetScalarParameterValue(TEXT("EmissiveNits"), 60.f);
 			for (int32 i = 0; i < CoilComp->GetNumMaterials(); ++i)
 			{
 				CoilComp->SetMaterial(i, CoilMID);
@@ -329,27 +239,6 @@ void UAWGFXComponent::ApplyEnergySkin(UMeshComponent* Comp, UMaterialInterface* 
 	// Large surfaces at full emissive read as white blobs in daylight;
 	// only the small droplets earn the hot values.
 	OutMID->SetScalarParameterValue(TEXT("EmissiveNits"), EmissiveNits);
-
-	// Storm-style pattern per element: scalloped water bands stream down the
-	// serpent, calligraphic ribbon strokes race around the storm-cat.
-	{
-		const TCHAR* PatPath = bWater
-			? TEXT("/Game/FX/Textures/T_ZigzagScroll.T_ZigzagScroll")
-			: TEXT("/Game/FX/Textures/T_RibbonStrokes.T_RibbonStrokes");
-		if (UTexture2D* Pat = LoadObject<UTexture2D>(nullptr, PatPath))
-		{
-			OutMID->SetTextureParameterValue(TEXT("PatternTex"), Pat);
-		}
-		OutMID->SetVectorParameterValue(TEXT("AccentColor"),
-			FLinearColor(0.97f, 0.99f, 1.f, 1.f));
-		// Wind body: denser stroke coverage and a hotter white so the storm-cat
-		// stays BLANC PUR at any distance instead of greying out over the sky.
-		OutMID->SetScalarParameterValue(TEXT("UVTile"), bWater ? 1.0f : 1.45f);
-		if (!bWater)
-		{
-			OutMID->SetScalarParameterValue(TEXT("EmissiveNits"), 10500.f);
-		}
-	}
 	if (Base)
 	{
 		OutMID->SetTextureParameterValue(TEXT("BaseTex"), Base);
@@ -373,9 +262,7 @@ USkeletalMeshComponent* UAWGFXComponent::MakeAnimatedVisual(USkeletalMesh* Mesh,
 	Comp->RegisterComponent();
 	Comp->SetSkeletalMesh(Mesh);
 	Comp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	// A creature that throws a real shadow on the sand belongs to the world;
-	// a shadowless one reads as a sticker pasted over it.
-	Comp->SetCastShadow(true);
+	Comp->SetCastShadow(false);
 	Comp->SetVisibility(false);
 	// Keep deforming even when off-screen: these are short, loud effects and a
 	// frozen dragon popping back to life is worse than the cost of ticking it.
@@ -393,44 +280,12 @@ USkeletalMeshComponent* UAWGFXComponent::MakeAnimatedVisual(USkeletalMesh* Mesh,
 		UE_LOG(LogAWG, Warning, TEXT("   -> visual %s has NO animation: it will not deform"),
 			*Mesh->GetName());
 	}
-	// Living-body material: flow UVs stream head-to-tail, waves and dissolve.
-	// The element is identified by its physics, not just its colour: water is
-	// deep-cored with foam crests; wind is a sand-grey storm that keeps
-	// tearing open into ragged energy streams.
-	const bool bWater = (FX.Element == EAWGElement::Water);
-	const FLinearColor BodyColor = bWater ? FX.Color
-		: FLinearColor(0.35f, 0.38f, 0.42f, 1.f);
-	ApplyEnergySkin(Comp, LoadCreatureMaterial(), BodyColor, FlowSpeed,
-		bWater, OutMID, /*TexAmount=*/0.28f, /*EmissiveNits=*/7200.f);
-
-	// Foam/wind coat: the same skeleton re-skinned 7% larger, driven by the
-	// SAME pose, nearly transparent and streaming three times faster — spray
-	// racing over the serpent, air ripping around the panther.
-	USkeletalMeshComponent* Shell = NewObject<USkeletalMeshComponent>(GetOwner());
-	Shell->SetupAttachment(Comp);
-	Shell->RegisterComponent();
-	Shell->SetSkeletalMesh(Mesh);
-	Shell->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	Shell->SetCastShadow(false);
-	Shell->SetLeaderPoseComponent(Comp);
-	Shell->SetRelativeScale3D(FVector(1.07f));
-	Shell->SetVisibility(false);
-	if (UMaterialInterface* CM = LoadCreatureMaterial())
-	{
-		UMaterialInstanceDynamic* SM = UMaterialInstanceDynamic::Create(CM, this);
-		SM->SetVectorParameterValue(TEXT("Color"), bWater
-			? FLinearColor(0.65f, 0.85f, 1.f, 1.f) : FLinearColor(0.55f, 0.56f, 0.55f, 1.f));
-		SM->SetScalarParameterValue(TEXT("Opacity"), 0.12f);
-		SM->SetScalarParameterValue(TEXT("FlowSpeed"), FlowSpeed * 3.f);
-		SM->SetScalarParameterValue(TEXT("Foam"), 1.2f);
-		SM->SetScalarParameterValue(TEXT("EmissiveNits"), 7200.f);
-		SM->SetScalarParameterValue(TEXT("TexAmount"), 0.f);
-		SM->SetScalarParameterValue(TEXT("Dissolve"), 0.30f);
-		for (int32 i = 0; i < Shell->GetNumMaterials(); ++i)
-		{
-			Shell->SetMaterial(i, SM);
-		}
-	}
+	// The mesh's own artwork reads through, but only as a grain: a dark fur or
+	// scale map at full strength turns the whole apparition into a dead grey
+	// prop instead of a creature made of energy.
+	ApplyEnergySkin(Comp, EnergyMaterial, FX.Color, FlowSpeed,
+		FX.Element == EAWGElement::Water, OutMID, /*TexAmount=*/0.30f,
+		/*EmissiveNits=*/40.f);
 	return Comp;
 }
 
@@ -509,14 +364,14 @@ FAWGMote* UAWGFXComponent::AcquireMote()
 	return &Motes.Last();
 }
 
-FAWGMote* UAWGFXComponent::SpawnMote(const FVector& Loc, const FVector& StartScale, const FVector& EndScale,
+void UAWGFXComponent::SpawnMote(const FVector& Loc, const FVector& StartScale, const FVector& EndScale,
 	float Life, const FLinearColor& Color, const FVector& Velocity, float Gravity,
 	float SpinRate, UStaticMesh* Override)
 {
 	FAWGMote* M = AcquireMote();
 	if (!M || !M->Comp)
 	{
-		return nullptr;
+		return;
 	}
 	M->Comp->SetStaticMesh(Override ? Override : SphereMesh.Get());
 	M->Age = 0.f;
@@ -539,22 +394,8 @@ FAWGMote* UAWGFXComponent::SpawnMote(const FVector& Loc, const FVector& StartSca
 		M->MID->SetScalarParameterValue(TEXT("Foam"), FX.Element == EAWGElement::Water ? 1.f : 0.28f);
 		M->MID->SetScalarParameterValue(TEXT("Refract"), FX.Element == EAWGElement::Water ? 0.55f : 0.10f);
 		M->MID->SetScalarParameterValue(TEXT("Opacity"), 1.f);
-		M->MID->SetScalarParameterValue(TEXT("EmissiveNits"), 5200.f);
-
-		// Flat splash shard, Storm-style: a torn card, not a glowing ball.
-		if (Override && Override == PlaneMesh.Get())
-		{
-			if (UTexture2D* Flake = LoadObject<UTexture2D>(nullptr,
-				TEXT("/Game/FX/Textures/T_FlakeAtlas.T_FlakeAtlas")))
-			{
-				M->MID->SetTextureParameterValue(TEXT("PatternTex"), Flake);
-			}
-			M->MID->SetScalarParameterValue(TEXT("UVTile"), 0.5f);
-			M->MID->SetScalarParameterValue(TEXT("FlowSpeed"), 0.f); // shard, frozen shape
-			M->MID->SetScalarParameterValue(TEXT("EmissiveNits"), 9500.f);
-		}
+		M->MID->SetScalarParameterValue(TEXT("EmissiveNits"), 260.f);
 	}
-	return M;
 }
 
 void UAWGFXComponent::UpdateMotes(float DeltaTime)
@@ -727,34 +568,6 @@ void UAWGFXComponent::OnAttackStarted(float Duration, bool bHeavy)
 	bLimbPosValid = false;
 	PlayFX(TEXT("whoosh_vent"), bHeavy ? 0.7f : 0.45f,
 		(FX.Element == EAWGElement::Water) ? 0.85f : 1.1f);
-
-	// Wind fighters cut the air with the pack's pro slash system.
-	if (FX.Element == EAWGElement::Wind && bHeavy)
-	{
-		if (UNiagaraSystem* Slash = AWGNiagara::WindSlash())
-		{
-			UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), Slash,
-				GetOwner()->GetActorLocation()
-					+ GetOwner()->GetActorForwardVector() * 120.f + FVector(0, 0, 40.f),
-				GetOwner()->GetActorRotation());
-		}
-	}
-
-	// Slash sweep sheet: every committed swing paints a white arc in the air,
-	// lying in the swing plane — the signature stroke of the references.
-	if (AActor* Own = GetOwner())
-	{
-		const FVector Fwd = Own->GetActorForwardVector();
-		const FVector Side = Own->GetActorRightVector();
-		const FRotator SwingRot = FRotationMatrix::MakeFromZX(
-			Side * (FMath::RandBool() ? 1.f : -1.f), Fwd).Rotator();
-		const FLinearColor ArcCol = (FX.Element == EAWGElement::Water)
-			? FLinearColor(0.55f, 0.80f, 1.f, 1.f) : FLinearColor(0.96f, 0.98f, 1.f, 1.f);
-		SpawnCard(Own->GetActorLocation() + Fwd * 95.f + FVector(0, 0, 40.f),
-			SwingRot, FVector(bHeavy ? 1.6f : 1.1f), FVector(bHeavy ? 3.0f : 2.0f),
-			0.26f, ArcCol, ArcSheetMesh.Get(), Fwd * 160.f,
-			FMath::FRandRange(-160.f, 160.f));
-	}
 }
 
 void UAWGFXComponent::OnAttackEnded()
@@ -804,8 +617,7 @@ void UAWGFXComponent::UpdateTrail(float DeltaTime)
 			if (bWater)
 			{
 				// Water clings: droplets that stretch along the motion and fall.
-				// Reference scale: fat readable globs, not dew.
-				const float Size = FMath::FRandRange(22.f, 42.f) * (bHeavyAttack ? 1.6f : 1.f);
+				const float Size = FMath::FRandRange(13.f, 26.f) * (bHeavyAttack ? 1.6f : 1.f);
 				SpawnMote(P + FMath::VRand() * 4.f,
 					FVector(Size * 0.01f), FVector(Size * 0.004f),
 					FMath::FRandRange(0.30f, 0.55f), FX.Color,
@@ -844,7 +656,7 @@ void UAWGFXComponent::OnPowerStarted(float Duration, bool bUltimate)
 
 	if (USceneComponent* C = CoilVisual())
 	{
-		C->SetVisibility(true, /*bPropagateToChildren=*/true);
+		C->SetVisibility(true);
 	}
 
 	// Gathering burst so the power reads even before the coil forms.
@@ -865,7 +677,7 @@ void UAWGFXComponent::UpdateCoil(float DeltaTime)
 	{
 		if (Coil && Coil->IsVisible())
 		{
-			Coil->SetVisibility(false, /*bPropagateToChildren=*/true);
+			Coil->SetVisibility(false);
 		}
 		return;
 	}
@@ -990,68 +802,6 @@ void UAWGFXComponent::OnHitLanded(const FVector& WorldLocation)
 		PlayFX(TEXT("splash_eau"), 0.6f, 1.0f);
 	}
 
-	// Niagara layer (pro systems from the free packs): sand kicked off the
-	// ground by every landed blow, wind burst on wind hits.
-	if (UNiagaraSystem* Dirt = AWGNiagara::DirtHit())
-	{
-		UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), Dirt,
-			FVector(WorldLocation.X, WorldLocation.Y,
-				GetOwner()->GetActorLocation().Z - 80.f));
-	}
-	if (!bWater)
-	{
-		if (UNiagaraSystem* Burst = AWGNiagara::WindBurst())
-		{
-			UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), Burst, WorldLocation);
-		}
-	}
-
-	// Storm-style burst: flat torn shards thrown out of the impact, each one a
-	// readable card — the reference splashes are SHAPES, never dust.
-	const FLinearColor ShardCol = bWater
-		? FLinearColor(0.72f, 0.88f, 1.f, 1.f) : FLinearColor(0.95f, 0.97f, 1.f, 1.f);
-	for (int32 i = 0; i < 7; ++i)
-	{
-		const float A = FMath::FRandRange(0.f, 2.f * PI);
-		const FVector Dir(FMath::Cos(A), FMath::Sin(A), FMath::FRandRange(0.4f, 1.2f));
-		SpawnMote(WorldLocation + FVector(0, 0, 10.f),
-			FVector(FMath::FRandRange(0.22f, 0.42f)), FVector(0.06f), 0.55f, ShardCol,
-			Dir.GetSafeNormal() * FMath::FRandRange(260.f, 520.f), 780.f,
-			FMath::FRandRange(300.f, 900.f), PlaneMesh.Get());
-	}
-
-	// Radial impact star flashed at the camera + a ring of sparkle dots — the
-	// reference impact grammar, present on every landed hit.
-	FRotator FaceCam(0.f, 0.f, 0.f);
-	if (const APlayerController* PC = GetWorld()->GetFirstPlayerController())
-	{
-		if (PC->PlayerCameraManager)
-		{
-			const FVector ToCam =
-				PC->PlayerCameraManager->GetCameraLocation() - WorldLocation;
-			FaceCam = FRotationMatrix::MakeFromZ(ToCam.GetSafeNormal()).Rotator();
-		}
-	}
-	SpawnCard(WorldLocation, FaceCam, FVector(0.9f), FVector(1.8f), 0.14f,
-		FLinearColor::White, EtoileMesh.Get(), FVector::ZeroVector,
-		FMath::FRandRange(-240.f, 240.f));
-	for (int32 i = 0; i < 10; ++i)
-	{
-		const float A = 2.f * PI * i / 10.f;
-		SpawnMote(WorldLocation, FVector(0.05f), FVector(0.012f), 0.34f,
-			FLinearColor::White,
-			FVector(FMath::Cos(A), FMath::Sin(A), 0.35f) * 520.f, 300.f);
-	}
-
-	// Water stays: a saturated pool spreads on the sand and lingers.
-	if (bWater)
-	{
-		SpawnCard(FVector(WorldLocation.X, WorldLocation.Y,
-				GetOwner()->GetActorLocation().Z - 86.f),
-			FRotator::ZeroRotator, FVector(1.4f, 1.4f, 1.f), FVector(2.4f, 2.4f, 1.f),
-			2.2f, FLinearColor(0.03f, 0.55f, 1.0f, 1.f), PlaneMesh.Get());
-	}
-
 	// Impact shell from the burst mesh, if the fighter has one.
 	if (FX.BurstMesh)
 	{
@@ -1155,28 +905,8 @@ void UAWGFXComponent::SetMaxPowerAura(bool bOn)
 	{
 		if (USceneComponent* A = ApparitionVisual())
 		{
-			A->SetVisibility(true, /*bPropagateToChildren=*/true);
-
-			// The storm-cat manifests INSIDE a real whirlwind (wind pack).
-			if (FX.Element == EAWGElement::Wind && !AuraWindComp)
-			{
-				if (UNiagaraSystem* Whirl = AWGNiagara::WindWhirlwind())
-				{
-					AuraWindComp = UNiagaraFunctionLibrary::SpawnSystemAttached(
-						Whirl, A, NAME_None, FVector::ZeroVector,
-						FRotator::ZeroRotator,
-						EAttachLocation::SnapToTarget, /*bAutoDestroy=*/false);
-				}
-			}
+			A->SetVisibility(true);
 		}
-		if (AuraWindComp)
-		{
-			AuraWindComp->Activate(true);
-		}
-	}
-	else if (AuraWindComp)
-	{
-		AuraWindComp->Deactivate();
 	}
 }
 
@@ -1190,20 +920,12 @@ void UAWGFXComponent::UpdateAura(float DeltaTime)
 		{
 			if (A->IsVisible())
 			{
-				A->SetVisibility(false, /*bPropagateToChildren=*/true);
+				A->SetVisibility(false);
 			}
 		}
 		return;
 	}
 	AuraPulse += DeltaTime;
-
-	// The creature's BODY must stay readable at every instant — the storm only
-	// shivers at the surface, it never erodes the silhouette into a cloud.
-	if (ApparitionMID && FX.Element == EAWGElement::Wind)
-	{
-		ApparitionMID->SetScalarParameterValue(TEXT("Dissolve"),
-			0.04f + 0.08f * (0.5f + 0.5f * FMath::Sin(AuraPulse * 1.9f)));
-	}
 
 	if (USceneComponent* Appar = ApparitionVisual())
 	{
@@ -1235,91 +957,18 @@ void UAWGFXComponent::UpdateAura(float DeltaTime)
 		}
 		else
 		{
-			// Offensive stance, driven by the baked animation's own phases so
-			// the creature's travel matches what its body is doing: it swims or
-			// prowls beside its owner, rears back in anticipation, darts at the
-			// enemy exactly when the jaw or claws snap, then glides back.
-			float Phase = 0.f;
-			if (USkeletalMeshComponent* SkelC = Cast<USkeletalMeshComponent>(Appar))
-			{
-				if (UAnimSingleNodeInstance* Inst = SkelC->GetSingleNodeInstance())
-				{
-					const float Len = Inst->GetLength();
-					if (Len > 0.f)
-					{
-						Phase = Inst->GetCurrentTime() / Len;
-					}
-				}
-			}
-			auto Window = [](float T, float A, float B)
-			{
-				if (T <= A || T >= B) { return 0.f; }
-				const float U = (T - A) / (B - A);
-				const float S = (U < 0.3f) ? U / 0.3f : (U > 0.7f ? (1.f - U) / 0.3f : 1.f);
-				return S * S * (3.f - 2.f * S);
-			};
-
+			// Offensive stance: looms on the line between the two fighters and
+			// faces the enemy, wherever the duel has drifted to.
+			const float Breathe = 1.f + 0.05f * FMath::Sin(AuraPulse * 3.4f);
+			// Hovers high over its owner's shoulder, leaning toward the foe —
+			// never parked on the camera axis where it hides the whole duel.
 			const FVector Side = FVector::CrossProduct(Forward, FVector::UpVector);
-			const bool bWater = (FX.Element == EAWGElement::Water);
-
-			// cruising path beside the owner (weaves while swimming/prowling)
-			const float Weave = FMath::Sin(AuraPulse * (bWater ? 1.6f : 2.3f));
-			FVector Pos = Base + Forward * 60.f + Side * (150.f + 70.f * Weave)
-				+ FVector(0.f, 0.f, 430.f + 40.f * FMath::Sin(AuraPulse * 2.1f));
-
-			// anticipation: pull back and rise
-			const float Rear = Window(Phase, 0.50f, 0.68f);
-			Pos += (-Forward * 140.f + FVector(0.f, 0.f, 90.f)) * Rear;
-			// strike/swipe: dart hard toward the enemy
-			const float Strike = Window(Phase, bWater ? 0.66f : 0.76f, bWater ? 0.82f : 0.92f);
-			if (FacingTarget)
-			{
-				const FVector Prey = FacingTarget->GetActorLocation() + FVector(0.f, 0.f, 160.f);
-				Pos = FMath::Lerp(Pos, Prey, Strike * 0.55f);
-			}
-
-			// bank into the motion instead of standing bolt upright
-			FRotator Look = Forward.Rotation();
-			Look.Roll = 14.f * Weave * (1.f - Strike);
-			Look.Pitch = -18.f * Strike + 6.f * Rear;
-
-			const float Breathe = 1.f + 0.05f * FMath::Sin(AuraPulse * 3.4f) + 0.06f * Rear;
-			Appar->SetWorldLocation(Pos);
-			Appar->SetWorldRotation(Look);
+			Appar->SetWorldLocation(Base + Forward * 60.f + Side * 150.f + FVector(0.f, 0.f, 430.f));
+			Appar->SetWorldRotation(Forward.Rotation());
 			Appar->SetWorldScale3D(FVector(BaseScale * AuraBlend * Breathe));
 			if (ApparitionMID)
 			{
-				ApparitionMID->SetScalarParameterValue(TEXT("Opacity"), AuraBlend * (0.85f + 0.10f * Strike));
-			}
-
-			// secondary life: water drips off the swimming body; the panther's
-			// lunge rips sand off the ground beneath it.
-			SecondaryFXAccum += DeltaTime;
-			if (SecondaryFXAccum >= 0.09f)
-			{
-				SecondaryFXAccum = 0.f;
-				if (USkeletalMeshComponent* SkelC = Cast<USkeletalMeshComponent>(Appar))
-				{
-					const int32 NumB = SkelC->GetNumBones();
-					if (NumB > 2)
-					{
-						const FName Bone = SkelC->GetBoneName(FMath::RandRange(1, NumB - 1));
-						const FVector BodyP = SkelC->GetBoneLocation(Bone);
-						if (bWater)
-						{
-							SpawnMote(BodyP, FVector(0.05f), FVector(0.015f), 0.7f,
-								FX.Color * 1.1f, FVector(0.f, 0.f, -40.f), 980.f);
-						}
-						else if (Strike > 0.3f)
-						{
-							SpawnMote(FVector(BodyP.X, BodyP.Y, Base.Z - 80.f),
-								FVector(0.10f), FVector(0.22f), 0.5f,
-								FLinearColor(0.55f, 0.48f, 0.34f, 1.f),
-								FVector(FMath::FRandRange(-1.f, 1.f), FMath::FRandRange(-1.f, 1.f), 0.6f) * 240.f,
-								300.f, 300.f);
-						}
-					}
-				}
+				ApparitionMID->SetScalarParameterValue(TEXT("Opacity"), AuraBlend * 0.55f);
 			}
 		}
 	}

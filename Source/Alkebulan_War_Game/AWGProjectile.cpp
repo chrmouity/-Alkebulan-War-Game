@@ -72,15 +72,9 @@ void AAWGProjectile::InitProjectile(AAWGFighterCharacter* InOwner, const FAWGAtt
 	}
 	else if (FX.Element == EAWGElement::Wind)
 	{
-		// Vacuum-blade grammar: a small white crescent, VERY fast, spinning
-		// flat like a thrown sickle — speed sells the power of wind.
-		Speed = 2600.f;
-		SpinRate = 1900.f;
-		if (UStaticMesh* Crescent = LoadObject<UStaticMesh>(nullptr,
-			TEXT("/Game/FX/Cards/SM_Croissant.SM_Croissant")))
-		{
-			MeshComp->SetStaticMesh(Crescent);
-		}
+		// Wind cuts faster and thinner than water.
+		Speed = 2000.f;
+		SpinRate = 1400.f;
 	}
 }
 
@@ -95,7 +89,7 @@ void AAWGProjectile::BeginPlay()
 		MID = UMaterialInstanceDynamic::Create(Base, this);
 		MID->SetVectorParameterValue(TEXT("Color"), FX.Color);
 		MID->SetScalarParameterValue(TEXT("Opacity"), 1.f);
-		MID->SetScalarParameterValue(TEXT("EmissiveNits"), 7200.f);
+		MID->SetScalarParameterValue(TEXT("EmissiveNits"), 220.f);
 		for (int32 i = 0; i < MeshComp->GetNumMaterials(); ++i)
 		{
 			MeshComp->SetMaterial(i, MID);
@@ -151,15 +145,8 @@ void AAWGProjectile::Tick(float DeltaTime)
 
 	if (MeshComp)
 	{
-		// Water drills around its travel axis; the wind sickle pinwheels flat.
-		if (FX.Element == EAWGElement::Wind)
-		{
-			MeshComp->AddLocalRotation(FRotator(0.f, SpinRate * DeltaTime, 0.f));
-		}
-		else
-		{
-			MeshComp->AddLocalRotation(FRotator(0.f, 0.f, SpinRate * DeltaTime));
-		}
+		// Spin around the travel axis so the vortex reads as boring forward.
+		MeshComp->AddLocalRotation(FRotator(0.f, 0.f, SpinRate * DeltaTime));
 
 		if (FX.Element == EAWGElement::Water)
 		{
@@ -175,8 +162,9 @@ void AAWGProjectile::Tick(float DeltaTime)
 		}
 		else if (FX.Element == EAWGElement::Wind)
 		{
-			// The sickle keeps its crisp shape — a blade never smears.
-			MeshComp->SetWorldScale3D(BaseScale);
+			// Wind stretches thin and long as it accelerates.
+			const float L = 1.f + FMath::Min(Age * 1.2f, 0.8f);
+			MeshComp->SetWorldScale3D(BaseScale * FVector(L, 1.f / FMath::Sqrt(L), 1.f / FMath::Sqrt(L)));
 		}
 	}
 	if (Light)
