@@ -90,11 +90,17 @@ void AAWGProjectile::BeginPlay()
 
 	Collision->OnComponentBeginOverlap.AddDynamic(this, &AAWGProjectile::OnOverlap);
 
-	// Mesure en jeu (inventaire awg.Inventaire) : LoadEnergyMaterial rend un
-	// materiau translucide ECLAIRE avec Opacity a 1, qui peint le projectile en
-	// masse noire. La peau de creature additive donne la meme lecture sans
-	// pouvoir assombrir l'image.
-	if (UMaterialInterface* Base = UAWGFXComponent::LoadCreatureMaterial())
+	// Essai comparatif demande : 0 = peau additive, 1 = materiau translucide
+	// eclaire d'origine (dont on fait varier le Translucency Lighting Mode).
+	// Permet de comparer les options a l'ecran avant de figer le choix.
+	static int32 GProjMat = 0;
+	static FAutoConsoleVariableRef CVarProjMat(
+		TEXT("awg.ProjectileMat"), GProjMat,
+		TEXT("0 = additif (peau creature), 1 = translucide eclaire d'origine"));
+	UMaterialInterface* const Choix = (GProjMat == 1)
+		? UAWGFXComponent::LoadEnergyMaterial()
+		: UAWGFXComponent::LoadCreatureMaterial();
+	if (UMaterialInterface* Base = Choix)
 	{
 		MID = UMaterialInstanceDynamic::Create(Base, this);
 		MID->SetVectorParameterValue(TEXT("Color"), FX.Color);
