@@ -23,6 +23,9 @@ struct FAWGMote
 
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> Comp = nullptr;
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> MID = nullptr;
+	// Cards blend additively so a texture's black background disappears instead
+	// of covering the arena with an opaque black plate.
+	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> CardMID = nullptr;
 
 	float Age = 0.f;
 	float Life = 0.f;
@@ -152,6 +155,7 @@ protected:
 	UPROPERTY() TObjectPtr<UStaticMesh> ArcSheetMesh = nullptr;
 	UPROPERTY() TObjectPtr<UStaticMesh> EtoileMesh = nullptr;
 	UPROPERTY() TObjectPtr<UMaterialInterface> EnergyMaterial = nullptr;
+	UPROPERTY() TObjectPtr<UMaterialInterface> CardMaterial = nullptr;
 
 	UPROPERTY() TArray<FAWGMote> Motes;
 	UPROPERTY() TArray<FAWGAfterImage> Clones;

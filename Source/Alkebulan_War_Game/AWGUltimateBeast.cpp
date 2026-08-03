@@ -46,7 +46,7 @@ AAWGUltimateBeast::AAWGUltimateBeast()
 	Body->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	Body->SetCastShadow(true);
 	Body->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
-	Body->SetBoundsScale(5.f);
+	Body->SetBoundsScale(1.5f);
 
 	Glow = CreateDefaultSubobject<UPointLightComponent>(TEXT("Glow"));
 	Glow->SetupAttachment(Body);

@@ -121,6 +121,9 @@ UMaterialInterface* UAWGFXComponent::LoadCreatureMaterial()
 	// V2 samples the authored texture pack (flow streaks, foam bands, caustics,
 	// wind ribbons) — crisp AAA shapes instead of soft runtime noise.
 	static const TCHAR* Paths[] = {
+		// Additive toon skin: measured in game, the previous translucent-lit skin
+		// rendered the creature as a solid black mass covering the arena.
+		TEXT("/Game/FX/Materials/M_AWG_CreatureToon.M_AWG_CreatureToon"),
 		TEXT("/Game/FX/Materials/M_AWG_ToonFXV1.M_AWG_ToonFXV1"),
 		TEXT("/Game/FX/Materials/M_AWG_CreatureV2.M_AWG_CreatureV2"),
 		TEXT("/Game/FX/Materials/M_AWG_CreatureV1.M_AWG_CreatureV1"),
@@ -153,10 +156,44 @@ UAWGFXComponent::UAWGFXComponent()
 	}
 }
 
+namespace AWGFX
+{
+	// Diagnostic switches, driven from the console so a suspect effect can be
+	// isolated in a live match without a rebuild.
+	static bool bDiagSansPoussiere = false;
+	static FAutoConsoleVariableRef CVarSansPoussiere(
+		TEXT("awg.SansPoussiere"), bDiagSansPoussiere,
+		TEXT("1 = ne pas jouer l'explosion de poussiere aux impacts"));
+	static bool bDiagSansVent = false;
+	static FAutoConsoleVariableRef CVarSansVent(
+		TEXT("awg.SansVent"), bDiagSansVent,
+		TEXT("1 = ne pas jouer les rafales/slashes de vent Niagara"));
+	static bool bDiagSansTourbillon = false;
+	static FAutoConsoleVariableRef CVarSansTourbillon(
+		TEXT("awg.SansTourbillon"), bDiagSansTourbillon,
+		TEXT("1 = ne pas attacher le tourbillon d'aura"));
+
+	// Measured in game: a Niagara system at attack scale casts a shadow wide
+	// enough to black out the entire arena floor, which reads as a rendering
+	// fault. Effects light the scene, they never darken it.
+	static UNiagaraComponent* NoShadow(UNiagaraComponent* C)
+	{
+		if (C)
+		{
+			C->SetCastShadow(false);
+		}
+		return C;
+	}
+}
+
 void UAWGFXComponent::BeginPlay()
 {
 	Super::BeginPlay();
 	EnergyMaterial = LoadEnergyMaterial();
+	CardMaterial = LoadObject<UMaterialInterface>(nullptr,
+		TEXT("/Game/FX/Materials/M_AWG_CarteAdditive.M_AWG_CarteAdditive"));
+	UE_LOG(LogAWG, Warning, TEXT("FX cartes: materiau additif %s"),
+		CardMaterial ? TEXT("charge") : TEXT("ABSENT (repli translucide)"));
 	LastLimbPos.SetNumZeroed(AWGFX::NumLimbs);
 	CroissantMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/FX/Cards/SM_Croissant.SM_Croissant"));
 	ArcSheetMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/FX/Cards/SM_ArcSheet.SM_ArcSheet"));
@@ -174,17 +211,21 @@ void UAWGFXComponent::SpawnCard(const FVector& Loc, const FRotator& Rot,
 		return;
 	}
 	M->Comp->SetWorldRotation(Rot);
-	if (M->MID)
+
+	// Cards render through the additive instance: the shape reads by what it
+	// adds to the image, so the texture's black background simply vanishes.
+	UMaterialInstanceDynamic* CardMat = M->CardMID ? M->CardMID.Get() : M->MID.Get();
+	if (CardMat)
 	{
-		// solid Storm shape: the card silhouette carries the read
 		if (UTexture2D* Foam = LoadObject<UTexture2D>(nullptr,
 			TEXT("/Game/FX/Textures/T_FoamShapes.T_FoamShapes")))
 		{
-			M->MID->SetTextureParameterValue(TEXT("PatternTex"), Foam);
+			CardMat->SetTextureParameterValue(TEXT("PatternTex"), Foam);
 		}
-		M->MID->SetScalarParameterValue(TEXT("UVTile"), 0.30f);
-		M->MID->SetScalarParameterValue(TEXT("FlowSpeed"), 0.f);
-		M->MID->SetScalarParameterValue(TEXT("EmissiveNits"), 8.f);
+		CardMat->SetVectorParameterValue(TEXT("Color"), Color);
+		CardMat->SetScalarParameterValue(TEXT("UVTile"), 0.30f);
+		CardMat->SetScalarParameterValue(TEXT("FlowSpeed"), 0.f);
+		CardMat->SetScalarParameterValue(TEXT("EmissiveNits"), 9500.f);
 	}
 }
 
@@ -245,7 +286,7 @@ void UAWGFXComponent::Configure(const FAWGElementFX& InFX)
 			ApparitionMID->SetScalarParameterValue(TEXT("FlowSpeed"), FlowSpeed);
 			ApparitionMID->SetScalarParameterValue(TEXT("Foam"), FX.Element == EAWGElement::Water ? 1.f : 0.28f);
 			ApparitionMID->SetScalarParameterValue(TEXT("Refract"), FX.Element == EAWGElement::Water ? 0.65f : 0.12f);
-			ApparitionMID->SetScalarParameterValue(TEXT("EmissiveNits"), 4.f);
+			ApparitionMID->SetScalarParameterValue(TEXT("EmissiveNits"), 7200.f);
 			for (int32 i = 0; i < ApparitionComp->GetNumMaterials(); ++i)
 			{
 				ApparitionComp->SetMaterial(i, ApparitionMID);
@@ -271,7 +312,7 @@ void UAWGFXComponent::Configure(const FAWGElementFX& InFX)
 			CoilMID->SetScalarParameterValue(TEXT("FlowSpeed"), FlowSpeed);
 			CoilMID->SetScalarParameterValue(TEXT("Foam"), FX.Element == EAWGElement::Water ? 1.f : 0.28f);
 			CoilMID->SetScalarParameterValue(TEXT("Refract"), FX.Element == EAWGElement::Water ? 0.65f : 0.12f);
-			CoilMID->SetScalarParameterValue(TEXT("EmissiveNits"), 4.f);
+			CoilMID->SetScalarParameterValue(TEXT("EmissiveNits"), 7200.f);
 			for (int32 i = 0; i < CoilComp->GetNumMaterials(); ++i)
 			{
 				CoilComp->SetMaterial(i, CoilMID);
@@ -347,7 +388,7 @@ void UAWGFXComponent::ApplyEnergySkin(UMeshComponent* Comp, UMaterialInterface* 
 		OutMID->SetScalarParameterValue(TEXT("UVTile"), bWater ? 1.0f : 1.45f);
 		if (!bWater)
 		{
-			OutMID->SetScalarParameterValue(TEXT("EmissiveNits"), 7.f);
+			OutMID->SetScalarParameterValue(TEXT("EmissiveNits"), 10500.f);
 		}
 	}
 	if (Base)
@@ -373,9 +414,9 @@ USkeletalMeshComponent* UAWGFXComponent::MakeAnimatedVisual(USkeletalMesh* Mesh,
 	Comp->RegisterComponent();
 	Comp->SetSkeletalMesh(Mesh);
 	Comp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	// A creature that throws a real shadow on the sand belongs to the world;
-	// a shadowless one reads as a sticker pasted over it.
-	Comp->SetCastShadow(true);
+	// Measured in game: at attack scale the creature's shadow blacks out the whole
+	// arena floor, which reads as a rendering fault rather than a shadow.
+	Comp->SetCastShadow(false);
 	Comp->SetVisibility(false);
 	// Keep deforming even when off-screen: these are short, loud effects and a
 	// frozen dragon popping back to life is worse than the cost of ticking it.
@@ -401,7 +442,7 @@ USkeletalMeshComponent* UAWGFXComponent::MakeAnimatedVisual(USkeletalMesh* Mesh,
 	const FLinearColor BodyColor = bWater ? FX.Color
 		: FLinearColor(0.35f, 0.38f, 0.42f, 1.f);
 	ApplyEnergySkin(Comp, LoadCreatureMaterial(), BodyColor, FlowSpeed,
-		bWater, OutMID, /*TexAmount=*/0.28f, /*EmissiveNits=*/4.f);
+		bWater, OutMID, /*TexAmount=*/0.28f, /*EmissiveNits=*/7200.f);
 
 	// Foam/wind coat: the same skeleton re-skinned 7% larger, driven by the
 	// SAME pose, nearly transparent and streaming three times faster — spray
@@ -423,7 +464,7 @@ USkeletalMeshComponent* UAWGFXComponent::MakeAnimatedVisual(USkeletalMesh* Mesh,
 		SM->SetScalarParameterValue(TEXT("Opacity"), 0.12f);
 		SM->SetScalarParameterValue(TEXT("FlowSpeed"), FlowSpeed * 3.f);
 		SM->SetScalarParameterValue(TEXT("Foam"), 1.2f);
-		SM->SetScalarParameterValue(TEXT("EmissiveNits"), 4.f);
+		SM->SetScalarParameterValue(TEXT("EmissiveNits"), 7200.f);
 		SM->SetScalarParameterValue(TEXT("TexAmount"), 0.f);
 		SM->SetScalarParameterValue(TEXT("Dissolve"), 0.30f);
 		for (int32 i = 0; i < Shell->GetNumMaterials(); ++i)
@@ -505,6 +546,10 @@ FAWGMote* UAWGFXComponent::AcquireMote()
 		NewMote.MID = UMaterialInstanceDynamic::Create(EnergyMaterial, this);
 		NewMote.Comp->SetMaterial(0, NewMote.MID);
 	}
+	if (CardMaterial)
+	{
+		NewMote.CardMID = UMaterialInstanceDynamic::Create(CardMaterial, this);
+	}
 	Motes.Add(NewMote);
 	return &Motes.Last();
 }
@@ -532,6 +577,20 @@ FAWGMote* UAWGFXComponent::SpawnMote(const FVector& Loc, const FVector& StartSca
 	M->Comp->SetWorldScale3D(StartScale);
 	M->Comp->SetWorldRotation(FRotator(0.f, FMath::FRandRange(0.f, 360.f), 0.f));
 	M->Comp->SetVisibility(true);
+	// Every mote blends additively. Measured in game, the translucent-lit skin
+	// with Opacity 1 turned splashes, shards and ground pools into opaque black
+	// plates that swallowed the arena; an additive effect can only add light.
+	if (M->CardMID)
+	{
+		M->Comp->SetMaterial(0, M->CardMID);
+		M->CardMID->SetVectorParameterValue(TEXT("Color"), Color);
+		M->CardMID->SetScalarParameterValue(TEXT("EmissiveNits"), 5200.f);
+		M->CardMID->SetScalarParameterValue(TEXT("UVTile"), 1.f);
+	}
+	else if (M->MID)
+	{
+		M->Comp->SetMaterial(0, M->MID);
+	}
 	if (M->MID)
 	{
 		M->MID->SetVectorParameterValue(TEXT("Color"), Color);
@@ -539,7 +598,7 @@ FAWGMote* UAWGFXComponent::SpawnMote(const FVector& Loc, const FVector& StartSca
 		M->MID->SetScalarParameterValue(TEXT("Foam"), FX.Element == EAWGElement::Water ? 1.f : 0.28f);
 		M->MID->SetScalarParameterValue(TEXT("Refract"), FX.Element == EAWGElement::Water ? 0.55f : 0.10f);
 		M->MID->SetScalarParameterValue(TEXT("Opacity"), 1.f);
-		M->MID->SetScalarParameterValue(TEXT("EmissiveNits"), 3.f);
+		M->MID->SetScalarParameterValue(TEXT("EmissiveNits"), 5200.f);
 
 		// Flat splash shard, Storm-style: a torn card, not a glowing ball.
 		if (Override && Override == PlaneMesh.Get())
@@ -551,7 +610,7 @@ FAWGMote* UAWGFXComponent::SpawnMote(const FVector& Loc, const FVector& StartSca
 			}
 			M->MID->SetScalarParameterValue(TEXT("UVTile"), 0.5f);
 			M->MID->SetScalarParameterValue(TEXT("FlowSpeed"), 0.f); // shard, frozen shape
-			M->MID->SetScalarParameterValue(TEXT("EmissiveNits"), 8.f);
+			M->MID->SetScalarParameterValue(TEXT("EmissiveNits"), 9500.f);
 		}
 	}
 	return M;
@@ -635,7 +694,7 @@ void UAWGFXComponent::SpawnClone()
 			UMaterialInstanceDynamic* MID = UMaterialInstanceDynamic::Create(EnergyMaterial, this);
 			MID->SetVectorParameterValue(TEXT("Color"), FX.Color);
 			MID->SetScalarParameterValue(TEXT("FlowSpeed"), FlowSpeed);
-			MID->SetScalarParameterValue(TEXT("EmissiveNits"), 1.5f);
+			MID->SetScalarParameterValue(TEXT("EmissiveNits"), 25.f);
 
 			// A speed clone must still look like the fighter, so feed the
 			// original material's base-colour map into the ghost shader instead
@@ -731,12 +790,12 @@ void UAWGFXComponent::OnAttackStarted(float Duration, bool bHeavy)
 	// Wind fighters cut the air with the pack's pro slash system.
 	if (FX.Element == EAWGElement::Wind && bHeavy)
 	{
-		if (UNiagaraSystem* Slash = AWGNiagara::WindSlash())
+		if (UNiagaraSystem* Slash = AWGFX::bDiagSansVent ? nullptr : AWGNiagara::WindSlash())
 		{
-			UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), Slash,
+			AWGFX::NoShadow(UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), Slash,
 				GetOwner()->GetActorLocation()
 					+ GetOwner()->GetActorForwardVector() * 120.f + FVector(0, 0, 40.f),
-				GetOwner()->GetActorRotation());
+				GetOwner()->GetActorRotation()));
 		}
 	}
 
@@ -992,17 +1051,20 @@ void UAWGFXComponent::OnHitLanded(const FVector& WorldLocation)
 
 	// Niagara layer (pro systems from the free packs): sand kicked off the
 	// ground by every landed blow, wind burst on wind hits.
-	if (UNiagaraSystem* Dirt = AWGNiagara::DirtHit())
+	if (!AWGFX::bDiagSansPoussiere)
 	{
-		UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), Dirt,
-			FVector(WorldLocation.X, WorldLocation.Y,
-				GetOwner()->GetActorLocation().Z - 80.f));
+		if (UNiagaraSystem* Dirt = AWGNiagara::DirtHit())
+		{
+			AWGFX::NoShadow(UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), Dirt,
+				FVector(WorldLocation.X, WorldLocation.Y,
+					GetOwner()->GetActorLocation().Z - 80.f)));
+		}
 	}
 	if (!bWater)
 	{
-		if (UNiagaraSystem* Burst = AWGNiagara::WindBurst())
+		if (UNiagaraSystem* Burst = AWGFX::bDiagSansVent ? nullptr : AWGNiagara::WindBurst())
 		{
-			UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), Burst, WorldLocation);
+			AWGFX::NoShadow(UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), Burst, WorldLocation));
 		}
 	}
 
@@ -1160,12 +1222,12 @@ void UAWGFXComponent::SetMaxPowerAura(bool bOn)
 			// The storm-cat manifests INSIDE a real whirlwind (wind pack).
 			if (FX.Element == EAWGElement::Wind && !AuraWindComp)
 			{
-				if (UNiagaraSystem* Whirl = AWGNiagara::WindWhirlwind())
+				if (UNiagaraSystem* Whirl = AWGFX::bDiagSansTourbillon ? nullptr : AWGNiagara::WindWhirlwind())
 				{
-					AuraWindComp = UNiagaraFunctionLibrary::SpawnSystemAttached(
+					AuraWindComp = AWGFX::NoShadow(UNiagaraFunctionLibrary::SpawnSystemAttached(
 						Whirl, A, NAME_None, FVector::ZeroVector,
 						FRotator::ZeroRotator,
-						EAttachLocation::SnapToTarget, /*bAutoDestroy=*/false);
+						EAttachLocation::SnapToTarget, /*bAutoDestroy=*/false));
 				}
 			}
 		}

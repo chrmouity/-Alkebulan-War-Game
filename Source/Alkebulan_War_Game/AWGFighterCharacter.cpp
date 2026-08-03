@@ -83,7 +83,15 @@ void AAWGFighterCharacter::InitFighter(UAWGFighterDef* InDef)
 		// Meshy meshes with tiny native units (Meyo: rawH 1.7 scaled x105) keep
 		// ref-pose culling bounds far smaller than their animated body — the
 		// renderer then culls the fighter MID-MOVE and she "vanishes randomly".
-		GetMesh()->SetBoundsScale(6.f);
+		// Mesure en jeu (Remote Control) : des bounds gonflees font calculer une ombre
+		// a l'echelle des bounds, qui noircissait toute l'arene. 1.5 suffit largement
+		// a empecher le culling du mesh pendant les attaques amples.
+		GetMesh()->SetBoundsScale(1.5f);
+		// Mesure en jeu (Remote Control) : l'ombre projetee par le mesh du combattant
+		// noircit toute l'arene (materiaux importes translucides -> ombre translucide
+		// degeneree). Coupee ici pour rendre le sol lisible ; l'ombre de contact sera
+		// refaite proprement avec le cel-shading en phase 2.
+		GetMesh()->SetCastShadow(false);
 	}
 	GetCharacterMovement()->MaxWalkSpeed = Def->RunSpeed;
 
