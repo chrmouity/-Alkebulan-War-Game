@@ -106,3 +106,22 @@ ce qui reste incertain, avec les captures avant/après.
 
 Je n'ajoute aucun MCP à la configuration sans ton accord, puisque cela touche à
 la configuration de ton poste et non au projet.
+
+---
+
+## 4. Journal d'installation (2026-08-03)
+
+- `uv` / `uvx` **0.12.1** installés (via pip) et ajoutés au PATH utilisateur.
+- Add-on **Blender MCP** (`ahujasid/blender-mcp`, v1.2, compatible Blender 3.0+,
+  122 557 octets) téléchargé dans `Pipeline/mcp/`, copié dans les add-ons de
+  Blender 4.0 et **activé** (préférences sauvegardées). Il ouvre un serveur
+  socket sur `localhost:9876` quand tu l'actives depuis Blender
+  (barre latérale `View3D > BlenderMCP > Connect`).
+- Serveur MCP `blender` déclaré dans `.mcp.json` à la racine du projet.
+- **`tripo-mcp` écarté** : le paquet publié est cassé (il importe
+  `mcp.server.fastmcp`, absent de la version du SDK qu'il installe). C'est un
+  projet en alpha. Tripo3D passe donc par son API REST dans le pipeline, ce qui
+  est de toute façon l'option déterministe.
+- Le MCP **officiel** de Blender (avril 2026) est distribué en Blender
+  Extension et vise une version récente du moteur ; Blender installé ici est en
+  4.0.2. À basculer dessus après une mise à jour de Blender.
