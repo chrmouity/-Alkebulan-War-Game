@@ -85,8 +85,9 @@ void AAWGFighterCharacter::InitFighter(UAWGFighterDef* InDef)
 		// renderer then culls the fighter MID-MOVE and she "vanishes randomly".
 		GetMesh()->SetBoundsScale(6.f);
 
-		// STORM CEL-SHADING: the fighter's own base textures, shown crisp with
-		// a two-tone anime shadow — readable under ANY lighting or exposure.
+		// Cel-shading DESACTIVE pendant le diagnostic de regression (suspect:
+		// la recalibration a pu casser le materiau -> personnages noirs).
+		if (false)
 		if (UMaterialInterface* Cel = LoadObject<UMaterialInterface>(nullptr,
 			TEXT("/Game/FX/Materials/M_AWG_CelPerso.M_AWG_CelPerso")))
 		{
