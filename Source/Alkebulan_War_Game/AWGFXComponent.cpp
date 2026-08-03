@@ -160,20 +160,25 @@ namespace AWGFX
 {
 	// Reglages d'effets pilotables depuis la console, sans recompilation.
 	//
-	// Les systemes Niagara du pack de vent sont COUPES par defaut : mesure en jeu
-	// (Remote Control, comparaison avec et sans), ils peignent de grandes fumees
-	// sombres photorealistes qui noircissent l'arene et contredisent la cible
-	// anime. Les traits de vent sont assures par les cartes additives.
-	// Remettre a 0 pour les reactiver et comparer.
-	static bool bDiagSansPoussiere = true;
+	// Les systemes des packs sont ACTIFS : ils sont la base artistique du projet.
+	// Leurs plaques sombres venaient de deux causes identifiees par inventaire :
+	// les materiaux de refraction (translucides sans emission) et l'absence de
+	// SkyLight, qui laissait au noir toute matiere eclairee hors du soleil. Les
+	// deux sont corrigees cote assets, pas en eteignant les effets.
+	// Ces interrupteurs restent la pour isoler un effet suspect en direct.
+	static bool bDiagSansPoussiere = false;
 	static FAutoConsoleVariableRef CVarSansPoussiere(
 		TEXT("awg.SansPoussiere"), bDiagSansPoussiere,
 		TEXT("1 = ne pas jouer l'explosion de poussiere aux impacts"));
-	static bool bDiagSansVent = true;
+	static bool bDiagSansVent = false;
 	static FAutoConsoleVariableRef CVarSansVent(
 		TEXT("awg.SansVent"), bDiagSansVent,
 		TEXT("1 = ne pas jouer les rafales/slashes de vent Niagara"));
-	static bool bDiagSansTourbillon = true;
+	static bool bDiagSansApparition = false;
+	static FAutoConsoleVariableRef CVarSansApparition(
+		TEXT("awg.SansApparition"), bDiagSansApparition,
+		TEXT("1 = ne pas afficher la creature d'apparition (leviathan / panthere)"));
+	static bool bDiagSansTourbillon = false;
 	static FAutoConsoleVariableRef CVarSansTourbillon(
 		TEXT("awg.SansTourbillon"), bDiagSansTourbillon,
 		TEXT("1 = ne pas attacher le tourbillon d'aura"));
@@ -284,9 +289,12 @@ void UAWGFXComponent::Configure(const FAWGElementFX& InFX)
 		ApparitionComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		ApparitionComp->SetCastShadow(false);
 		ApparitionComp->SetVisibility(false);
-		if (EnergyMaterial)
+		// Mesure en jeu : EnergyMaterial est translucide LIT avec Opacity a 1 ; sur
+		// un mesh de cette taille il peint une masse noire. La peau de creature
+		// additive donne la meme lecture de volume sans pouvoir produire du noir.
+		if (UMaterialInterface* Peau = LoadCreatureMaterial())
 		{
-			ApparitionMID = UMaterialInstanceDynamic::Create(EnergyMaterial, this);
+			ApparitionMID = UMaterialInstanceDynamic::Create(Peau, this);
 			ApparitionMID->SetVectorParameterValue(TEXT("Color"), FX.Color);
 			ApparitionMID->SetScalarParameterValue(TEXT("FlowSpeed"), FlowSpeed);
 			ApparitionMID->SetScalarParameterValue(TEXT("Foam"), FX.Element == EAWGElement::Water ? 1.f : 0.28f);
@@ -310,9 +318,12 @@ void UAWGFXComponent::Configure(const FAWGElementFX& InFX)
 		CoilComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		CoilComp->SetCastShadow(false);
 		CoilComp->SetVisibility(false);
-		if (EnergyMaterial)
+		// Mesure en jeu : EnergyMaterial est translucide LIT avec Opacity a 1 ; sur
+		// un mesh de cette taille il peint une masse noire. La peau de creature
+		// additive donne la meme lecture de volume sans pouvoir produire du noir.
+		if (UMaterialInterface* Peau = LoadCreatureMaterial())
 		{
-			CoilMID = UMaterialInstanceDynamic::Create(EnergyMaterial, this);
+			CoilMID = UMaterialInstanceDynamic::Create(Peau, this);
 			CoilMID->SetVectorParameterValue(TEXT("Color"), FX.Color);
 			CoilMID->SetScalarParameterValue(TEXT("FlowSpeed"), FlowSpeed);
 			CoilMID->SetScalarParameterValue(TEXT("Foam"), FX.Element == EAWGElement::Water ? 1.f : 0.28f);
@@ -410,7 +421,7 @@ void UAWGFXComponent::ApplyEnergySkin(UMeshComponent* Comp, UMaterialInterface* 
 USkeletalMeshComponent* UAWGFXComponent::MakeAnimatedVisual(USkeletalMesh* Mesh,
 	UAnimSequenceBase* Anim, UMaterialInstanceDynamic*& OutMID)
 {
-	if (!Mesh)
+	if (!Mesh || AWGFX::bDiagSansApparition)
 	{
 		return nullptr;
 	}
