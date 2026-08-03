@@ -1,4 +1,6 @@
 #include "AWGFXComponent.h"
+#include "UObject/UObjectIterator.h"
+#include "Materials/MaterialInstance.h"
 #include "Alkebulan_War_Game.h"
 #include "Components/PoseableMeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -182,6 +184,43 @@ namespace AWGFX
 	static FAutoConsoleVariableRef CVarSansTourbillon(
 		TEXT("awg.SansTourbillon"), bDiagSansTourbillon,
 		TEXT("1 = ne pas attacher le tourbillon d'aura"));
+
+	// Inventaire a la demande : liste tout mesh visible du jeu avec son materiau.
+	// Sert a nommer precisement un element fautif au lieu de le deviner.
+	static void Inventaire()
+	{
+		int32 n = 0;
+		for (TObjectIterator<UMeshComponent> It; It; ++It)
+		{
+			UMeshComponent* C = *It;
+			if (!C || !C->GetWorld() || C->GetWorld()->WorldType != EWorldType::Game)
+			{
+				continue;
+			}
+			if (!C->IsVisible() || !C->GetOwner())
+			{
+				continue;
+			}
+			UMaterialInterface* M = C->GetMaterial(0);
+			UMaterialInterface* Base = M;
+			while (UMaterialInstance* MI = Cast<UMaterialInstance>(Base))
+			{
+				Base = MI->Parent;
+			}
+			const FVector L = C->GetComponentLocation();
+			UE_LOG(LogAWG, Warning,
+				TEXT("INV %s | proprio=%s | echelle=%.1f | pos=(%.0f,%.0f,%.0f) | mat=%s | base=%s"),
+				*C->GetName(), *C->GetOwner()->GetName(),
+				C->GetComponentScale().X, L.X, L.Y, L.Z,
+				M ? *M->GetName() : TEXT("-"), Base ? *Base->GetName() : TEXT("-"));
+			++n;
+		}
+		UE_LOG(LogAWG, Warning, TEXT("INV total=%d"), n);
+	}
+	static FAutoConsoleCommand CmdInventaire(
+		TEXT("awg.Inventaire"),
+		TEXT("liste les meshes visibles avec leur materiau"),
+		FConsoleCommandDelegate::CreateStatic(&Inventaire));
 
 	// Measured in game: a Niagara system at attack scale casts a shadow wide
 	// enough to black out the entire arena floor, which reads as a rendering

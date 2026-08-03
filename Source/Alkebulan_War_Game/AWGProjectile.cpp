@@ -90,7 +90,11 @@ void AAWGProjectile::BeginPlay()
 
 	Collision->OnComponentBeginOverlap.AddDynamic(this, &AAWGProjectile::OnOverlap);
 
-	if (UMaterialInterface* Base = UAWGFXComponent::LoadEnergyMaterial())
+	// Mesure en jeu (inventaire awg.Inventaire) : LoadEnergyMaterial rend un
+	// materiau translucide ECLAIRE avec Opacity a 1, qui peint le projectile en
+	// masse noire. La peau de creature additive donne la meme lecture sans
+	// pouvoir assombrir l'image.
+	if (UMaterialInterface* Base = UAWGFXComponent::LoadCreatureMaterial())
 	{
 		MID = UMaterialInstanceDynamic::Create(Base, this);
 		MID->SetVectorParameterValue(TEXT("Color"), FX.Color);
