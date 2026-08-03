@@ -158,17 +158,22 @@ UAWGFXComponent::UAWGFXComponent()
 
 namespace AWGFX
 {
-	// Diagnostic switches, driven from the console so a suspect effect can be
-	// isolated in a live match without a rebuild.
-	static bool bDiagSansPoussiere = false;
+	// Reglages d'effets pilotables depuis la console, sans recompilation.
+	//
+	// Les systemes Niagara du pack de vent sont COUPES par defaut : mesure en jeu
+	// (Remote Control, comparaison avec et sans), ils peignent de grandes fumees
+	// sombres photorealistes qui noircissent l'arene et contredisent la cible
+	// anime. Les traits de vent sont assures par les cartes additives.
+	// Remettre a 0 pour les reactiver et comparer.
+	static bool bDiagSansPoussiere = true;
 	static FAutoConsoleVariableRef CVarSansPoussiere(
 		TEXT("awg.SansPoussiere"), bDiagSansPoussiere,
 		TEXT("1 = ne pas jouer l'explosion de poussiere aux impacts"));
-	static bool bDiagSansVent = false;
+	static bool bDiagSansVent = true;
 	static FAutoConsoleVariableRef CVarSansVent(
 		TEXT("awg.SansVent"), bDiagSansVent,
 		TEXT("1 = ne pas jouer les rafales/slashes de vent Niagara"));
-	static bool bDiagSansTourbillon = false;
+	static bool bDiagSansTourbillon = true;
 	static FAutoConsoleVariableRef CVarSansTourbillon(
 		TEXT("awg.SansTourbillon"), bDiagSansTourbillon,
 		TEXT("1 = ne pas attacher le tourbillon d'aura"));
