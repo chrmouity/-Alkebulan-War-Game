@@ -8,3 +8,7 @@ Saved/
 # Pipeline de production 3D : cles API et sorties de runs
 Pipeline/cles.json
 Pipeline/runs/
+
+# Fichiers source volumineux du pipeline Meyo
+Pipeline/meyo/*.fbx
+Pipeline/meyo/*.blend
