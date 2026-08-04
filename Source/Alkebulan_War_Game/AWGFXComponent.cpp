@@ -227,10 +227,11 @@ namespace AWGFX
 			{
 				UNiagaraSystem* Sys = NC->GetAsset();
 				UE_LOG(LogAWG, Warning,
-					TEXT("INV NIAGARA %s | systeme=%s | proprio=%s (%s) | actif=%d | echelle=%.1f | pos=(%.0f,%.0f,%.0f)"),
+					TEXT("INV rayon=%8.0f NIAGARA %s | systeme=%s | proprio=%s (%s) | actif=%d | pos=(%.0f,%.0f,%.0f)"),
+					C->Bounds.SphereRadius,
 					*NC->GetName(), Sys ? *Sys->GetName() : TEXT("-"),
 					*C->GetOwner()->GetName(), Etat, NC->IsActive() ? 1 : 0,
-					C->GetComponentScale().X, L.X, L.Y, L.Z);
+					L.X, L.Y, L.Z);
 				++n;
 				continue;
 			}
@@ -242,9 +243,10 @@ namespace AWGFX
 				Base = MI->Parent;
 			}
 			UE_LOG(LogAWG, Warning,
-				TEXT("INV MESH %s | proprio=%s (%s) | echelle=%.1f | pos=(%.0f,%.0f,%.0f) | mat=%s | base=%s"),
+				TEXT("INV rayon=%8.0f %s %s | proprio=%s (%s) | pos=(%.0f,%.0f,%.0f) | mat=%s | base=%s"),
+				C->Bounds.SphereRadius, *C->GetClass()->GetName(),
 				*C->GetName(), *C->GetOwner()->GetName(), Etat,
-				C->GetComponentScale().X, L.X, L.Y, L.Z,
+				L.X, L.Y, L.Z,
 				M ? *M->GetName() : TEXT("-"), Base ? *Base->GetName() : TEXT("-"));
 			++n;
 		}
