@@ -296,6 +296,63 @@ namespace AWGFX
 		}
 	}
 
+	// Test comparatif des variantes de fumee (voir DUPLICATIONS.md).
+	// 0 = instance du pack, 1 = variante A (faux eclairage), 2 = variante B.
+	static int32 GFumeeVariante = 1;
+	static FAutoConsoleVariableRef CVarFumee(
+		TEXT("awg.FumeeVariante"), GFumeeVariante,
+		TEXT("0 = pack, 1 = variante A (faux eclairage), 2 = variante B (eclairage reel)"));
+
+	static void AppliquerFumee(UNiagaraComponent* C)
+	{
+		if (!C || GFumeeVariante == 0)
+		{
+			return;
+		}
+		const TCHAR* Chemin = (GFumeeVariante == 1)
+			? TEXT("/Game/AWG/Materials/VFX/MI_AWG_ExplosionRoil_VarianteA.MI_AWG_ExplosionRoil_VarianteA")
+			: TEXT("/Game/AWG/Materials/VFX/MI_AWG_ExplosionRoil_VarianteB.MI_AWG_ExplosionRoil_VarianteB");
+		UMaterialInterface* Notre = LoadObject<UMaterialInterface>(nullptr, Chemin);
+		if (!Notre)
+		{
+			UE_LOG(LogAWG, Warning, TEXT("FUMEE: variante introuvable %s"), Chemin);
+			return;
+		}
+		TArray<FName> Noms = C->GetMaterialSlotNames();
+		const int32 N = C->GetNumMaterials();
+		UE_LOG(LogAWG, Warning, TEXT("FUMEE: %d slot(s), %d nom(s) de slot"), N, Noms.Num());
+		for (const FName& Nom : Noms)
+		{
+			UE_LOG(LogAWG, Warning, TEXT("FUMEE: slot nomme '%s'"), *Nom.ToString());
+		}
+		for (int32 i = 0; i < N; ++i)
+		{
+			UMaterialInterface* M = C->GetMaterial(i);
+			UE_LOG(LogAWG, Warning, TEXT("FUMEE: slot %d = %s"), i,
+				M ? *M->GetName() : TEXT("(vide)"));
+			if (M && M->GetName().Contains(TEXT("ExplosionRoil")))
+			{
+				C->SetMaterial(i, Notre);
+				UE_LOG(LogAWG, Warning, TEXT("FUMEE: slot %d -> %s"), i, *Notre->GetName());
+			}
+		}
+	}
+
+	static UNiagaraComponent* SubstituerFumee(UNiagaraComponent* C)
+	{
+		if (!C)
+		{
+			return C;
+		}
+		TWeakObjectPtr<UNiagaraComponent> Faible(C);
+		if (UWorld* W = C->GetWorld())
+		{
+			W->GetTimerManager().SetTimerForNextTick(FTimerDelegate::CreateLambda(
+				[Faible]() { if (UNiagaraComponent* NC = Faible.Get()) { AppliquerFumee(NC); } }));
+		}
+		return C;
+	}
+
 	static UNiagaraComponent* SubstituerVent(UNiagaraComponent* C)
 	{
 		if (!C || !bVentSubstitution)
@@ -1202,9 +1259,9 @@ void UAWGFXComponent::OnHitLanded(const FVector& WorldLocation)
 	{
 		if (UNiagaraSystem* Dirt = AWGNiagara::DirtHit())
 		{
-			AWGFX::NoShadow(UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), Dirt,
+			AWGFX::SubstituerFumee(AWGFX::NoShadow(UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), Dirt,
 				FVector(WorldLocation.X, WorldLocation.Y,
-					GetOwner()->GetActorLocation().Z - 80.f)));
+					GetOwner()->GetActorLocation().Z - 80.f))));
 		}
 	}
 	if (!bWater)
