@@ -1,4 +1,6 @@
 #include "AWGFXComponent.h"
+#include "TimerManager.h"
+#include "Engine/World.h"
 #include "UObject/UObjectIterator.h"
 #include "Materials/MaterialInstance.h"
 #include "Alkebulan_War_Game.h"
@@ -249,6 +251,72 @@ namespace AWGFX
 	// Measured in game: a Niagara system at attack scale casts a shadow wide
 	// enough to black out the entire arena floor, which reads as a rendering
 	// fault. Effects light the scene, they never darken it.
+	// Substitution de materiau AU NIVEAU DU COMPOSANT : le systeme Niagara du pack
+	// et ses materiaux d'origine ne sont jamais modifies. On remplace seulement,
+	// a l'execution, le slot fautif par notre copie corrigee.
+	static bool bVentSubstitution = true;
+	static FAutoConsoleVariableRef CVarVentSub(
+		TEXT("awg.VentSubstitution"), bVentSubstitution,
+		TEXT("1 = utiliser notre copie corrigee du materiau de slash, 0 = celui du pack"));
+
+	// Les slots de materiau d'un composant Niagara n'existent pas encore a
+	// l'instant du spawn (mesure : GetNumMaterials() renvoie 0). Les renderers
+	// sont construits a l'activation, donc on substitue a la frame suivante.
+	static void AppliquerSubstitution(UNiagaraComponent* C)
+	{
+		if (!C)
+		{
+			return;
+		}
+		static UMaterialInterface* Notre = nullptr;
+		if (!Notre)
+		{
+			Notre = LoadObject<UMaterialInterface>(nullptr,
+				TEXT("/Game/AWG/Duplicated/MI_AWG_Wind_Slash_Refraction_fromPack.MI_AWG_Wind_Slash_Refraction_fromPack"));
+		}
+		if (!Notre)
+		{
+			UE_LOG(LogAWG, Warning, TEXT("VENT: copie corrigee introuvable"));
+			return;
+		}
+		const int32 N = C->GetNumMaterials();
+		UE_LOG(LogAWG, Warning, TEXT("VENT: %d slot(s) sur le composant"), N);
+		for (int32 i = 0; i < N; ++i)
+		{
+			UMaterialInterface* Vu = C->GetMaterial(i);
+			UE_LOG(LogAWG, Warning, TEXT("VENT: slot %d = %s"), i,
+				Vu ? *Vu->GetName() : TEXT("(vide)"));
+			UMaterialInterface* M = C->GetMaterial(i);
+			if (M && M->GetName().Contains(TEXT("Wind_Slash_Refraction")))
+			{
+				C->SetMaterial(i, Notre);
+				UE_LOG(LogAWG, Warning,
+					TEXT("VENT: slot %d %s -> %s"), i, *M->GetName(), *Notre->GetName());
+			}
+		}
+	}
+
+	static UNiagaraComponent* SubstituerVent(UNiagaraComponent* C)
+	{
+		if (!C || !bVentSubstitution)
+		{
+			return C;
+		}
+		TWeakObjectPtr<UNiagaraComponent> Faible(C);
+		if (UWorld* W = C->GetWorld())
+		{
+			W->GetTimerManager().SetTimerForNextTick(FTimerDelegate::CreateLambda(
+				[Faible]()
+				{
+					if (UNiagaraComponent* NC = Faible.Get())
+					{
+						AppliquerSubstitution(NC);
+					}
+				}));
+		}
+		return C;
+	}
+
 	static UNiagaraComponent* NoShadow(UNiagaraComponent* C)
 	{
 		if (C)
@@ -871,10 +939,10 @@ void UAWGFXComponent::OnAttackStarted(float Duration, bool bHeavy)
 	{
 		if (UNiagaraSystem* Slash = AWGFX::bDiagSansVent ? nullptr : AWGNiagara::WindSlash())
 		{
-			AWGFX::NoShadow(UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), Slash,
+			AWGFX::SubstituerVent(AWGFX::NoShadow(UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), Slash,
 				GetOwner()->GetActorLocation()
 					+ GetOwner()->GetActorForwardVector() * 120.f + FVector(0, 0, 40.f),
-				GetOwner()->GetActorRotation()));
+				GetOwner()->GetActorRotation())));
 		}
 	}
 
