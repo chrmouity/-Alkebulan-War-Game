@@ -33,6 +33,13 @@ namespace AWGNiagara
 	}
 	static UNiagaraSystem* DirtHit()
 	{
+		// Copie de diagnostic dont les Sprite Renderers pointent sur notre variante
+		// de materiau. Le systeme du pack n'est ni modifie ni supprime : on retombe
+		// dessus si la copie est absente.
+		if (UNiagaraSystem* Copie = Load(TEXT("/Game/AWG/Duplicated/NS_AWG_Dirt_Explosion_Small_DIAGNOSTIC.NS_AWG_Dirt_Explosion_Small_DIAGNOSTIC")))
+		{
+			return Copie;
+		}
 		return Load(TEXT("/Game/NiagaraExamples/FX_Explosions/NS_Dirt_Explosion_Small.NS_Dirt_Explosion_Small"));
 	}
 	static UNiagaraSystem* WindSlash()
