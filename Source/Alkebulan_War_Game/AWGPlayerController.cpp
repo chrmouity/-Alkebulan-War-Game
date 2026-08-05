@@ -66,10 +66,12 @@ void AAWGPlayerController::BuildInputAssets()
 	Mapping->MapKey(JumpAction, EKeys::Gamepad_FaceButton_Bottom);
 
 	Mapping->MapKey(AttackAction, EKeys::LeftMouseButton);
-	Mapping->MapKey(AttackAction, EKeys::G);   // universal attack key
 	Mapping->MapKey(AttackAction, EKeys::J);
 	Mapping->MapKey(AttackAction, EKeys::Gamepad_FaceButton_Left);
 
+	// G declenche la creature signature (Leviathan pour Meyo, souffle de vent
+	// pour la Panthere). Le clic gauche reste l'attaque de base.
+	Mapping->MapKey(Power1Action, EKeys::G);
 	Mapping->MapKey(Power1Action, EKeys::RightMouseButton);
 	Mapping->MapKey(Power1Action, EKeys::K);
 	Mapping->MapKey(Power1Action, EKeys::Gamepad_FaceButton_Top);

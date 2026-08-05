@@ -148,7 +148,7 @@ void AAWGFightingHUD::DrawHUD()
 	// Controls hint during intro
 	if (GM->Phase == EAWGMatchPhase::Intro)
 	{
-		DrawCenteredText(TEXT("WASD bouger | Clic G attaque | Clic D pouvoir | L ultime | Shift dash | Ctrl garde | Espace saut"),
+		DrawCenteredText(TEXT("WASD bouger | Clic G attaque | G creature | Clic D pouvoir | L ultime | Shift dash | Ctrl garde | Espace saut"),
 			Canvas->SizeX * 0.5f, Canvas->SizeY - 46, 1.f, FLinearColor(0.9f, 0.9f, 0.9f));
 	}
 }
