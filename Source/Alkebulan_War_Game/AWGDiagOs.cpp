@@ -117,7 +117,8 @@ namespace AWGDiag
 				continue;
 			}
 			// Meyo est le mesh issu du pipeline Meshy ; la Panthere vient de Tripo.
-			if (C->GetSkinnedAsset()->GetName().Contains(TEXT("Meshy_AI_biped")))
+			const FString NomAsset = C->GetSkinnedAsset()->GetName();
+			if (NomAsset.Contains(TEXT("Meshy_AI_biped")) || NomAsset.Contains(TEXT("MeyoV4")))
 			{
 				return C;
 			}

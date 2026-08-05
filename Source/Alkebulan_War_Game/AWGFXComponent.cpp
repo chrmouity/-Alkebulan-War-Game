@@ -44,6 +44,12 @@ namespace AWGNiagara
 	}
 	static UNiagaraSystem* WindSlash()
 	{
+		// Copie AWG : trail re-parente sur le master additif. C'etait LUI
+		// l'eventail noir (rayon 2617 par instance, instances accumulees).
+		if (UNiagaraSystem* Notre = Load(TEXT("/Game/AWG/VFX/NS_AWG_Wind_Slash.NS_AWG_Wind_Slash")))
+		{
+			return Notre;
+		}
 		return Load(TEXT("/Game/VFX_Wind_Pack/VFX_Niagara/NS_Wind_Slash.NS_Wind_Slash"));
 	}
 	static UNiagaraSystem* WindWhirlwind()
@@ -379,6 +385,31 @@ namespace AWGFX
 						AppliquerSubstitution(NC);
 					}
 				}));
+		}
+		return C;
+	}
+
+	// Les systemes du pack bouclent sans fin : spawnes "au monde", ils
+	// s'accumulaient par dizaines (mesure : 12+ NS_Wind_Slash actifs, proprietaire
+	// WorldSettings). On borne la vie de chaque instance ponctuelle.
+	static UNiagaraComponent* Ephemere(UNiagaraComponent* C, float Secondes)
+	{
+		if (C)
+		{
+			if (UWorld* W = C->GetWorld())
+			{
+				TWeakObjectPtr<UNiagaraComponent> Faible(C);
+				FTimerHandle H;
+				W->GetTimerManager().SetTimer(H, FTimerDelegate::CreateLambda(
+					[Faible]()
+					{
+						if (UNiagaraComponent* NC = Faible.Get())
+						{
+							NC->Deactivate();
+							NC->DestroyComponent();
+						}
+					}), Secondes, false);
+			}
 		}
 		return C;
 	}
@@ -1005,10 +1036,10 @@ void UAWGFXComponent::OnAttackStarted(float Duration, bool bHeavy)
 	{
 		if (UNiagaraSystem* Slash = AWGFX::bDiagSansVent ? nullptr : AWGNiagara::WindSlash())
 		{
-			AWGFX::SubstituerVent(AWGFX::NoShadow(UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), Slash,
+			AWGFX::Ephemere(AWGFX::NoShadow(UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), Slash,
 				GetOwner()->GetActorLocation()
 					+ GetOwner()->GetActorForwardVector() * 120.f + FVector(0, 0, 40.f),
-				GetOwner()->GetActorRotation())));
+				GetOwner()->GetActorRotation())), 1.4f);
 		}
 	}
 
@@ -1268,16 +1299,16 @@ void UAWGFXComponent::OnHitLanded(const FVector& WorldLocation)
 	{
 		if (UNiagaraSystem* Dirt = AWGNiagara::DirtHit())
 		{
-			AWGFX::SubstituerFumee(AWGFX::NoShadow(UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), Dirt,
+			AWGFX::Ephemere(AWGFX::SubstituerFumee(AWGFX::NoShadow(UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), Dirt,
 				FVector(WorldLocation.X, WorldLocation.Y,
-					GetOwner()->GetActorLocation().Z - 80.f))));
+					GetOwner()->GetActorLocation().Z - 80.f)))), 2.5f);
 		}
 	}
 	if (!bWater)
 	{
 		if (UNiagaraSystem* Burst = AWGFX::bDiagSansVent ? nullptr : AWGNiagara::WindBurst())
 		{
-			AWGFX::NoShadow(UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), Burst, WorldLocation));
+			AWGFX::Ephemere(AWGFX::NoShadow(UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), Burst, WorldLocation)), 1.4f);
 		}
 	}
 

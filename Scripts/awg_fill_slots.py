@@ -96,7 +96,9 @@ RECIPES = {
         ],
         "counter": ("RiposteDeau", ("WaterSurge", "Combo"), 14.0,
                     dict(proj=0.22, rate=1.8, hit=(0.15, 0.40), knock=(650.0, 260.0), shake=1.5)),
-        "aura": ("WaterDash", "Slide", "MC_MF_Rifle_Idle_ADS"),
+        "aura": ("WaterDash", "Slide"),  # PLUS de repli fusil: si aucune anim
+        # adaptee n'existe, le slot reste vide et une erreur explicite est logee
+        # (decision Chris: jamais d'animation sans rapport en silence).
     },
     "DA_Fighter_Panthere": {
         "power": [
