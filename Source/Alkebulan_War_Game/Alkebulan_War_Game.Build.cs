@@ -12,6 +12,7 @@ public class Alkebulan_War_Game : ModuleRules
 			"CoreUObject",
 			"Engine",
 			"InputCore",
+			"ChaosClothAssetEngine",   // robe simulee de Meyo (Chaos Cloth)
 			"EnhancedInput",
 			"AIModule",
 			"NavigationSystem",

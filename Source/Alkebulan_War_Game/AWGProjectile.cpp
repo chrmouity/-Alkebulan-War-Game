@@ -1,4 +1,7 @@
 #include "AWGProjectile.h"
+#include "NiagaraFunctionLibrary.h"
+#include "NiagaraComponent.h"
+#include "NiagaraSystem.h"
 #include "AWGFXComponent.h"
 #include "AWGFighterCharacter.h"
 #include "Alkebulan_War_Game.h"
@@ -105,13 +108,32 @@ void AAWGProjectile::BeginPlay()
 		MID = UMaterialInstanceDynamic::Create(Base, this);
 		MID->SetVectorParameterValue(TEXT("Color"), FX.Color);
 		MID->SetScalarParameterValue(TEXT("Opacity"), 1.f);
-		MID->SetScalarParameterValue(TEXT("EmissiveNits"), 4.f);
+		// Mesure photo : 4 nits sous l'exposition verrouillee EV 15.8 = un
+		// carre NOIR qui vole entre les combattants. Calibre comme le reste.
+		MID->SetScalarParameterValue(TEXT("EmissiveNits"), 680.f);
 		for (int32 i = 0; i < MeshComp->GetNumMaterials(); ++i)
 		{
 			MeshComp->SetMaterial(i, MID);
 		}
 	}
 	Light->SetLightColor(FX.Color);
+
+	// EXCLUSIVITE DES PACKS (demande de Chris) : le plan modele est masque,
+	// le projectile EST un systeme du pack qui vole (vent : impulsion Wind
+	// VFX ; eau : projectile MAGIC WATER).
+	MeshComp->SetVisibility(false);
+	if (UNiagaraSystem* Visuel = LoadObject<UNiagaraSystem>(nullptr,
+		(FX.Element == EAWGElement::Wind)
+			? TEXT("/Game/AWG/VFX/NS_AWG_W_Pulse.NS_AWG_W_Pulse")
+			: TEXT("/Game/AWG/VFX/NS_AWG_MW_Water_Projectile.NS_AWG_MW_Water_Projectile")))
+	{
+		if (UNiagaraComponent* NC = UNiagaraFunctionLibrary::SpawnSystemAttached(
+			Visuel, MeshComp, NAME_None, FVector::ZeroVector,
+			FRotator::ZeroRotator, EAttachLocation::SnapToTarget, true))
+		{
+			NC->SetCastShadow(false);
+		}
+	}
 
 	Movement->InitialSpeed = Speed;
 	Movement->MaxSpeed = Speed;

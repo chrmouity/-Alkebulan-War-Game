@@ -67,15 +67,29 @@ public:
 	void InitFighter(UAWGFighterDef* InDef);
 
 	// --- Actions (called by player controller or AI) ---
+	// Exposees a la reflexion pour pouvoir etre declenchees en test automatise
+	// via le Remote Control, sans passer par le clavier.
 	void DoMove(const FVector2D& Axis);
+	UFUNCTION(BlueprintCallable, Category = "AWG")
 	void DoJump();
+	UFUNCTION(BlueprintCallable, Category = "AWG")
 	void DoAttack();          // [G] physical combo
+	UFUNCTION(BlueprintCallable, Category = "AWG")
 	void DoPowerCombo();      // [L] chakra-laced combo
+	UFUNCTION(BlueprintCallable, Category = "AWG")
 	void DoFatalCombo();      // [Y] physical finisher, no chakra
+	UFUNCTION(BlueprintCallable, Category = "AWG")
 	void DoAuraToggle();      // [Z] African chakra aura, heals slowly
+	UFUNCTION(BlueprintCallable, Category = "AWG")
 	void DoPower1();
+	UFUNCTION(BlueprintCallable, Category = "AWG")
 	void DoPower2();
+	UFUNCTION(BlueprintCallable, Category = "AWG")
 	void DoDashPressed();
+	/** Esquive laterale avec i-frames ; cancel de recuperation autorise. */
+	void DoDodge(const FVector2D& Axis);
+	/** Test uniquement : remplit le chakra pour verifier un pouvoir en jeu. */
+	void RemplirChakraPourTest() { if (Def) { Chakra = Def->MaxChakra; } }
 	void DoBlockPressed();
 	void DoBlockReleased();
 
@@ -131,6 +145,11 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "AWG")
 	TObjectPtr<class UAWGFXComponent> FX;
 
+	/** Robe simulee Chaos Cloth (Meyo). */
+	UPROPERTY() TObjectPtr<class UChaosClothComponent> RobeComp = nullptr;
+	/** Appoint lumineux du personnage : textures lisibles sous tout angle. */
+	UPROPERTY() TObjectPtr<class UPointLightComponent> FillLight = nullptr;
+
 protected:
 	UPROPERTY(VisibleAnywhere, Category = "AWG")
 	TObjectPtr<USpringArmComponent> SpringArm;
@@ -159,6 +178,13 @@ protected:
 	/** Stops a single exchange from resolving as a clash more than once. */
 	float ClashCooldown = 0.f;
 	float DashRemaining = 0.f;
+	/** Esquive : invincibilite courte. Dash aerien : un seul par saut. */
+	float IFramesRemaining = 0.f;
+	bool bAirDashUsed = false;
+	/** Pas lateral Storm : arc autour de l'adversaire, sens gauche/droite. */
+	bool bDodgeOrbit = false;
+	float OrbitSign = 1.f;
+	float OrbitEauAccum = 0.f;
 	FVector DashDirection = FVector::ZeroVector;
 
 	// Single-node anim helper

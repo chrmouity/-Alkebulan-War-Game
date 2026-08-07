@@ -5,14 +5,21 @@
 #include "Camera/CameraComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/PointLightComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/SpringArmComponent.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Animation/AnimSequenceBase.h"
 #include "Kismet/GameplayStatics.h"
+#include "NiagaraFunctionLibrary.h"
+#include "NiagaraComponent.h"
+#include "NiagaraSystem.h"
 #include "AWGCameraShake.h"
 #include "AWGFXComponent.h"
+#include "EngineUtils.h"
+#include "ChaosClothAsset/ClothComponent.h"
+#include "ChaosClothAsset/ClothAsset.h"
 
 AAWGFighterCharacter::AAWGFighterCharacter()
 {
@@ -24,6 +31,7 @@ AAWGFighterCharacter::AAWGFighterCharacter()
 	GetCharacterMovement()->bOrientRotationToMovement = false; // we face the opponent
 	GetCharacterMovement()->RotationRate = FRotator(0.f, 720.f, 0.f);
 	GetCharacterMovement()->JumpZVelocity = 620.f;
+	JumpMaxCount = 2;                    // double saut : mobilite Storm
 	GetCharacterMovement()->AirControl = 0.6f;
 	GetCharacterMovement()->MaxWalkSpeed = 620.f;
 	GetCharacterMovement()->BrakingDecelerationWalking = 2400.f;
@@ -53,6 +61,18 @@ AAWGFighterCharacter::AAWGFighterCharacter()
 
 	FX = CreateDefaultSubobject<UAWGFXComponent>(TEXT("FX"));
 	FX->SetupAttachment(RootComponent);
+
+	// Lumiere d'appoint du combattant : quel que soit l'angle du soleil, ses
+	// textures restent lisibles (regle du jeu de combat : le personnage prime
+	// sur l'eclairage de scene). Sans ombre : cout GPU negligeable.
+	FillLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("FillLight"));
+	FillLight->SetupAttachment(RootComponent);
+	FillLight->SetRelativeLocation(FVector(60.f, 0.f, 120.f));
+	FillLight->SetIntensity(520.f);   // calibre sur l exposition verrouillee EV 15.8
+	FillLight->SetIntensityUnits(ELightUnits::Candelas);
+	FillLight->SetAttenuationRadius(420.f);
+	FillLight->SetCastShadows(false);
+	FillLight->SetLightColor(FLinearColor(1.f, 0.97f, 0.92f));
 }
 
 void AAWGFighterCharacter::BeginPlay()
@@ -93,6 +113,19 @@ void AAWGFighterCharacter::InitFighter(UAWGFighterDef* InDef)
 		// refaite proprement avec le cel-shading en phase 2.
 		GetMesh()->SetCastShadow(false);
 	}
+	// Robe simulee (Chaos Cloth) : attachee au mesh, elle suit la pose et
+	// balance avec le mouvement. Creee une seule fois par combattant.
+	if (Def->RobeCloth && !RobeComp)
+	{
+		RobeComp = NewObject<UChaosClothComponent>(this, TEXT("RobeCloth"));
+		RobeComp->SetupAttachment(GetMesh());
+		RobeComp->RegisterComponent();
+		RobeComp->SetClothAsset(Def->RobeCloth);
+		RobeComp->SetCastShadow(false);
+		UE_LOG(LogAWG, Warning, TEXT("%s: robe Chaos Cloth attachee (%s)"),
+			*GetName(), *Def->RobeCloth->GetName());
+	}
+
 	GetCharacterMovement()->MaxWalkSpeed = Def->RunSpeed;
 
 	// Frame data lives in the editor, not in code: designers tune every timing
@@ -165,6 +198,20 @@ void AAWGFighterCharacter::PlayAnim(UAnimSequenceBase* Anim, bool bLoop, float R
 	{
 		return; // already looping this one
 	}
+	// Un clip d'un AUTRE squelette evalue en bouillie : c'est la cause des
+	// deformations de Meyo observees quand l'IA la joue. On refuse et on
+	// nomme le coupable pour pouvoir recabler l'asset fautif.
+	if (USkeletalMesh* SM = GetMesh()->GetSkeletalMeshAsset())
+	{
+		if (Anim->GetSkeleton() && SM->GetSkeleton()
+			&& Anim->GetSkeleton() != SM->GetSkeleton())
+		{
+			UE_LOG(LogAWG, Error, TEXT("%s: anim '%s' sur squelette %s mais mesh %s -> refusee"),
+				*GetName(), *Anim->GetName(), *Anim->GetSkeleton()->GetName(),
+				*SM->GetSkeleton()->GetName());
+			return;
+		}
+	}
 	// An additive clip played on a single-node instance evaluates as garbage
 	// (the character snaps to a broken T-pose). Keep whatever is playing.
 	if (Anim->IsValidAdditive())
@@ -186,6 +233,15 @@ void AAWGFighterCharacter::Tick(float DeltaTime)
 	if (State == EAWGFighterState::Dead)
 	{
 		return;
+	}
+
+	// La locomotion se reevalue CHAQUE frame en etat neutre : c'est elle qui
+	// fait passer garde <-> course selon la vitesse reelle. Sans cet appel,
+	// aucun evenement ne signalait le debut du deplacement : Meyo glissait
+	// fige dans sa pose de garde (bug constate manette en main).
+	if (State == EAWGFighterState::Neutral)
+	{
+		UpdateLocomotionAnim();
 	}
 
 	// Safety net: no fighter may ever leave the arena. A knockback that finds a
@@ -240,7 +296,39 @@ void AAWGFighterCharacter::Tick(float DeltaTime)
 
 	case EAWGFighterState::Dashing:
 		DashRemaining -= DeltaTime;
+		if (bDodgeOrbit && Opponent && !Opponent->IsDead())
+		{
+			const FVector VersEnnemi =
+				(Opponent->GetActorLocation() - GetActorLocation()).GetSafeNormal2D();
+			DashDirection = FVector::CrossProduct(FVector::UpVector, VersEnnemi)
+				* OrbitSign;
+			GetCharacterMovement()->Velocity =
+				DashDirection * (Def ? Def->RunSpeed : 620.f) * 4.4f;
+			// l'eau du pack suit TOUT le glissement de Meyo
+			if (FX && FX->GetElement() == EAWGElement::Water)
+			{
+				OrbitEauAccum += DeltaTime;
+				if (OrbitEauAccum >= 0.07f)
+				{
+					OrbitEauAccum = 0.f;
+					if (UNiagaraSystem* Eau = LoadObject<UNiagaraSystem>(nullptr,
+						TEXT("/Game/AWG/VFX/NS_AWG_MW_Water_Splash_Small.NS_AWG_MW_Water_Splash_Small")))
+					{
+						if (UNiagaraComponent* NC = UNiagaraFunctionLibrary::SpawnSystemAtLocation(
+							GetWorld(), Eau, GetActorLocation() - FVector(0, 0, 60.f)))
+						{
+							NC->SetCastShadow(false);
+							UAWGFXComponent::Ephemere(NC, 0.9f);
+						}
+					}
+				}
+			}
+		}
 		AddMovementInput(DashDirection, 1.f);
+		if (DashRemaining <= 0.f)
+		{
+			bDodgeOrbit = false;
+		}
 		if (DashRemaining <= 0.f)
 		{
 			GetCharacterMovement()->MaxWalkSpeed = Def ? Def->RunSpeed : 620.f;
@@ -385,7 +473,12 @@ void AAWGFighterCharacter::UpdateLocomotionAnim()
 	const float Speed = GetVelocity().Size2D();
 	if (Speed > 80.f)
 	{
-		PlayAnim(Def->RunAnim ? Def->RunAnim.Get() : Def->IdleAnim.Get(), true);
+		// La cadence suit la vitesse reelle : la foulee reste calee au sol et
+		// la course gagne l'urgence ninja des references, sans patinage.
+		const float Ratio = FMath::Clamp(Speed / FMath::Max(Def->RunSpeed, 1.f),
+			0.75f, 1.35f);
+		PlayAnim(Def->RunAnim ? Def->RunAnim.Get() : Def->IdleAnim.Get(), true,
+			Def->RunPlayRate * Ratio);
 	}
 	else
 	{
@@ -418,6 +511,97 @@ void AAWGFighterCharacter::DoJump()
 	if (bActionsEnabled && State == EAWGFighterState::Neutral)
 	{
 		Jump();
+	}
+}
+
+void AAWGFighterCharacter::DoDodge(const FVector2D& Axis)
+{
+	// Esquive laterale : un pas eclair dans la direction tenue, avec
+	// invincibilite courte. C'est elle qui casse le rythme attaque-pause.
+	if (!bActionsEnabled || !Def || Chakra < 6.f)
+	{
+		return;
+	}
+	// fenetre de cancel : une attaque en recuperation peut etre annulee
+	const bool bCancel = (State == EAWGFighterState::Attacking && bHasActiveAttack
+		&& AttackTime >= ActiveAttackData.ComboCancelTime * AttackDuration);
+	if (State != EAWGFighterState::Neutral && !bCancel)
+	{
+		return;
+	}
+	if (bCancel)
+	{
+		FinishAttack();
+	}
+	Chakra -= 6.f;
+	State = EAWGFighterState::Dashing;
+	DashRemaining = 0.17f;
+	IFramesRemaining = 0.22f;
+	// direction : l'axe tenu, en espace camera (X = lateral, Y = vers l'ennemi)
+	FVector Fwd = Opponent
+		? (Opponent->GetActorLocation() - GetActorLocation()).GetSafeNormal2D()
+		: GetActorForwardVector();
+	const FVector Side = FVector::CrossProduct(FVector::UpVector, Fwd);
+	FVector Dir = Fwd * Axis.Y + Side * Axis.X;
+	if (Dir.IsNearlyZero())
+	{
+		Dir = -Fwd;      // sans direction : petit bond de rupture vers l'arriere
+	}
+	DashDirection = Dir.GetSafeNormal2D();
+
+	// Esquive (touche C) : LE PAS LATERAL STORM pour les deux combattants —
+	// un arc fulgurant AUTOUR de l'adversaire (direction recalculee chaque
+	// frame), jamais une ligne droite. Gauche/droite selon la direction tenue.
+	//   - Panthere : la duplication (clones de vitesse) jalonne l'arc.
+	//   - Meyo : l'eau MAGIC WATER eclabousse le depart et l'enveloppe.
+	const bool bEau = (FX && FX->GetElement() == EAWGElement::Water);
+	OrbitSign = (FMath::Abs(Axis.X) > 0.15f) ? FMath::Sign(Axis.X) : 1.f;
+	bDodgeOrbit = true;
+	DashRemaining = 0.28f;
+	IFramesRemaining = 0.34f;
+	GetCharacterMovement()->MaxWalkSpeed = Def->RunSpeed * 4.4f;
+	if (Opponent)
+	{
+		const FVector VersEnnemi =
+			(Opponent->GetActorLocation() - GetActorLocation()).GetSafeNormal2D();
+		DashDirection = FVector::CrossProduct(FVector::UpVector, VersEnnemi) * OrbitSign;
+	}
+	GetCharacterMovement()->Velocity = DashDirection * Def->RunSpeed * 4.4f;
+	if (FX)
+	{
+		if (bEau)
+		{
+			if (UNiagaraSystem* Effet = LoadObject<UNiagaraSystem>(nullptr,
+				TEXT("/Game/AWG/VFX/NS_AWG_MW_Water_Splash_Small.NS_AWG_MW_Water_Splash_Small")))
+			{
+				if (UNiagaraComponent* NC = UNiagaraFunctionLibrary::SpawnSystemAtLocation(
+					GetWorld(), Effet, GetActorLocation()))
+				{
+					NC->SetCastShadow(false);
+					UAWGFXComponent::Ephemere(NC, 1.0f);
+				}
+			}
+		}
+		if (bEau)
+		{
+			// FURTIF : pas de fracas — un murmure d'eau, et le splash du pack
+			// deja pose au depart accompagne le glissement.
+			FX->PlayFX(TEXT("splash_eau"), 0.18f, 1.35f);
+		}
+		else
+		{
+			FX->OnDashStarted(0.30f);   // la duplication de la Panthere
+		}
+	}
+	UE_LOG(LogAWG, Warning, TEXT("%s PAS LATERAL %s (orbite %s)"), *GetName(),
+		bEau ? TEXT("EAU") : TEXT("VENT"), OrbitSign > 0 ? TEXT("droite") : TEXT("gauche"));
+	if (Def->DashAnim)
+	{
+		PlayAnim(Def->DashAnim, true, 1.6f);
+	}
+	else if (Def->RunAnim)
+	{
+		PlayAnim(Def->RunAnim, true, 1.9f);
 	}
 }
 
@@ -745,9 +929,45 @@ void AAWGFighterCharacter::DoPower2()
 
 void AAWGFighterCharacter::DoDashPressed()
 {
-	if (!bActionsEnabled || State != EAWGFighterState::Neutral || !Def)
+	if (!bActionsEnabled || !Def)
 	{
 		return;
+	}
+	const bool bAir = GetCharacterMovement()->IsFalling();
+	if (bAir && bAirDashUsed)
+	{
+		return;      // un seul dash aerien par saut
+	}
+	// fenetre de cancel : le dash annule la recuperation d'une attaque
+	const bool bCancel = (State == EAWGFighterState::Attacking && bHasActiveAttack
+		&& AttackTime >= ActiveAttackData.ComboCancelTime * AttackDuration);
+	if (State != EAWGFighterState::Neutral && !bCancel)
+	{
+		return;
+	}
+	if (bCancel)
+	{
+		FinishAttack();
+	}
+	if (bAir)
+	{
+		bAirDashUsed = true;
+		if (FX && FX->GetElement() == EAWGElement::Wind)
+		{
+			if (UNiagaraSystem* Air = LoadObject<UNiagaraSystem>(nullptr,
+				TEXT("/Game/AWG/VFX/NS_AWG_W_AirFlow.NS_AWG_W_AirFlow")))
+			{
+				if (UNiagaraComponent* NC = UNiagaraFunctionLibrary::SpawnSystemAtLocation(
+					GetWorld(), Air, GetActorLocation()))
+				{
+					NC->SetCastShadow(false);
+					UAWGFXComponent::Ephemere(NC, 1.0f);
+				}
+			}
+		}
+		// le dash aerien porte : gravite suspendue un instant
+		GetCharacterMovement()->Velocity.Z = FMath::Max(
+			GetCharacterMovement()->Velocity.Z, 60.f);
 	}
 	if (Chakra < 10.f)
 	{
@@ -766,7 +986,13 @@ void AAWGFighterCharacter::DoDashPressed()
 		DashDirection = GetActorForwardVector();
 	}
 	GetCharacterMovement()->MaxWalkSpeed = Def->RunSpeed * 3.2f;
-	if (Def->RunAnim)
+	// Shift joue le dash dedie s'il existe (nage aquatique de Meyo), sinon la
+	// course acceleree. La nage n'est branchee que la, jamais en combo.
+	if (Def->DashAnim)
+	{
+		PlayAnim(Def->DashAnim, true, 1.35f);
+	}
+	else if (Def->RunAnim)
 	{
 		PlayAnim(Def->RunAnim, true, 1.6f);
 	}
@@ -790,6 +1016,25 @@ void AAWGFighterCharacter::DoBlockPressed()
 	if (FX && FX->HasApparition() && Def && Chakra >= Def->MaxChakra * 0.995f)
 	{
 		FX->SetGuardForm(true);
+	}
+	// MUR D'EAU / DOME DE VENT : a jauge haute, la garde dresse l'element.
+	if (FX && Def && Chakra >= Def->MaxChakra * 0.6f)
+	{
+		const bool bEau = (FX->GetElement() == EAWGElement::Water);
+		if (UNiagaraSystem* Mur = LoadObject<UNiagaraSystem>(nullptr, bEau
+			? TEXT("/Game/AWG/VFX/NS_AWG_MW_Vertical_Wave.NS_AWG_MW_Vertical_Wave")
+			: TEXT("/Game/AWG/VFX/NS_AWG_W_Dome.NS_AWG_W_Dome")))
+		{
+			const FVector Devant = GetActorLocation()
+				+ GetActorForwardVector() * 160.f - FVector(0, 0, 80.f);
+			if (UNiagaraComponent* NC = UNiagaraFunctionLibrary::SpawnSystemAtLocation(
+				GetWorld(), Mur, Devant, GetActorRotation()))
+			{
+				NC->SetCastShadow(false);
+				NC->SetWorldScale3D(FVector(0.65f));
+				UAWGFXComponent::Ephemere(NC, 2.0f);   // le mur retombe, il ne campe pas
+			}
+		}
 	}
 	UpdateLocomotionAnim();
 }
@@ -873,7 +1118,11 @@ void AAWGFighterCharacter::UpdateAttack(float DeltaTime)
 
 		// The ultimate is not a projectile: it is a staged cinematic — the
 		// creature is born from its caster, hunts along a spline and strikes.
-		if (ActiveAttackData.bLaunchesApparition && Def && Def->FX.ApparitionSkel)
+		// La creature peut etre riggee OU sculptee : le Leviathan et le souffle
+		// de vent sont des meshes statiques, ils doivent partir eux aussi.
+		// Plus aucun mesh solide requis : la creature est 100 % Niagara
+		// (dragon d'eau / tempete du pack). Le modele gris est retire.
+		if (ActiveAttackData.bLaunchesApparition && Def)
 		{
 			FActorSpawnParameters BP;
 			BP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
@@ -939,11 +1188,30 @@ void AAWGFighterCharacter::UpdateAttack(float DeltaTime)
 			const float Dist = FVector::Dist2D(GetActorLocation(), Opponent->GetActorLocation());
 			const FVector ToEnemy = (Opponent->GetActorLocation() - GetActorLocation()).GetSafeNormal2D();
 			const float Facing = FVector::DotProduct(GetActorForwardVector(), ToEnemy);
-			if (Dist <= ActiveAttackData.Range && Facing > 0.2f)
+			// HITBOX PRECISE : le coup part du membre qui frappe. On prend le
+			// point du squelette (main/pied) le plus proche de l'adversaire ;
+			// l'impact visuel et la validation partent de LA, plus du centre.
+			FVector PointFrappe = GetActorLocation()
+				+ GetActorForwardVector() * 60.f + FVector(0.f, 0.f, 40.f);
+			float MeilleureDist = TNumericLimits<float>::Max();
+			static const FName Membres[] = {
+				TEXT("RightHand"), TEXT("LeftHand"), TEXT("RightFoot"), TEXT("LeftFoot"),
+				TEXT("hand_r"), TEXT("hand_l"), TEXT("foot_r"), TEXT("foot_l") };
+			for (const FName& M : Membres)
+			{
+				if (GetMesh()->GetBoneIndex(M) == INDEX_NONE) { continue; }
+				const FVector P = GetMesh()->GetBoneLocation(M);
+				const float D = FVector::Dist(P, Opponent->GetActorLocation());
+				if (D < MeilleureDist) { MeilleureDist = D; PointFrappe = P; }
+			}
+			// le membre doit reellement atteindre la capsule adverse (90 u de
+			// rayon + tolerance), en plus de la portee de la ligne de frame data
+			const bool bContact = (MeilleureDist < 175.f) || (Dist <= ActiveAttackData.Range * 0.55f);
+			if (Dist <= ActiveAttackData.Range && Facing > 0.2f && bContact)
 			{
 				bHitApplied = true;
-				const FVector Impact = (GetActorLocation() + Opponent->GetActorLocation()) * 0.5f
-					+ FVector(0.f, 0.f, 30.f);
+				const FVector Impact = PointFrappe * 0.5f
+					+ (Opponent->GetActorLocation() + FVector(0.f, 0.f, 30.f)) * 0.5f;
 				if (FX)
 				{
 					FX->OnHitLanded(Impact);
@@ -952,6 +1220,30 @@ void AAWGFighterCharacter::UpdateAttack(float DeltaTime)
 				// resets both fighters. ActiveAttackData is a copy, so the rest of
 				// this function stays valid either way.
 				Opponent->ReceiveHit(this, ActiveAttackData);
+				// PRISON AQUEUSE : le dernier maillon du combo de pouvoir d'une
+				// maitresse de l'eau enferme l'adversaire dans une sphere d'eau
+				// qui prolonge son etourdissement.
+				if (FX && ActiveChain == EAWGChain::Power && ComboIndex >= 3
+					&& Opponent && !Opponent->IsDead())
+				{
+					const bool bEau = (FX->GetElement() == EAWGElement::Water);
+					if (UNiagaraSystem* Prison = LoadObject<UNiagaraSystem>(nullptr, bEau
+						? TEXT("/Game/AWG/VFX/NS_AWG_MW_Water_Prison.NS_AWG_MW_Water_Prison")
+						: TEXT("/Game/AWG/VFX/NS_AWG_W_Whirlwind.NS_AWG_W_Whirlwind")))
+					{
+						if (UNiagaraComponent* NC = UNiagaraFunctionLibrary::SpawnSystemAtLocation(
+							GetWorld(), Prison, Opponent->GetActorLocation()))
+						{
+							NC->SetCastShadow(false);
+							NC->SetWorldScale3D(FVector(0.9f));
+							UAWGFXComponent::Ephemere(NC, 1.6f);   // la sphere se dissout avec le stun
+						}
+					}
+					Opponent->StunRemaining += 1.25f;
+					Opponent->GetCharacterMovement()->StopMovementImmediately();
+					UE_LOG(LogAWG, Warning, TEXT("PRISON AQUEUSE sur %s (+1.25 s de stun)"),
+						*Opponent->GetName());
+				}
 				ApplyHitstop(bRowValid ? ActiveRow.HitstopFrames : 5);
 				if (!bHasActiveAttack)
 				{
@@ -1071,6 +1363,12 @@ void AAWGFighterCharacter::FinishAttack()
 
 void AAWGFighterCharacter::ReceiveHit(AAWGFighterCharacter* Attacker, const FAWGAttack& Attack)
 {
+	// Esquive parfaite : pendant les i-frames, le coup passe au travers.
+	if (IFramesRemaining > 0.f)
+	{
+		UE_LOG(LogAWG, Warning, TEXT("%s esquive le coup (i-frames)"), *GetName());
+		return;
+	}
 	if (State == EAWGFighterState::Dead)
 	{
 		return;
@@ -1195,4 +1493,126 @@ void AAWGFighterCharacter::ResetForRound(const FTransform& SpawnTransform)
 		*GetActorLocation().ToCompactString());
 	CurrentAnim = nullptr;
 	UpdateLocomotionAnim();
+}
+
+// ---------------------------------------------------------------------------
+// Commandes de test. Elles permettent de declencher une action sans clavier
+// pour verifier une correction en jeu ; elles ne changent aucune regle.
+// ---------------------------------------------------------------------------
+namespace AWGTest
+{
+	static void PourChaqueCombattant(UWorld* Monde, int32 Index,
+		TFunctionRef<void(AAWGFighterCharacter*)> Action)
+	{
+		if (!Monde) { return; }
+		int32 i = 0;
+		for (TActorIterator<AAWGFighterCharacter> It(Monde); It; ++It)
+		{
+			if (Index < 0 || Index == i) { Action(*It); }
+			++i;
+		}
+	}
+
+	static FAutoConsoleCommandWithWorldAndArgs CmdPouvoir(
+		TEXT("awg.Pouvoir"),
+		TEXT("awg.Pouvoir [index] : declenche la creature signature (touche I)"),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(
+			[](const TArray<FString>& Args, UWorld* Monde)
+			{
+				const int32 Idx = Args.Num() > 0 ? FCString::Atoi(*Args[0]) : 0;
+				PourChaqueCombattant(Monde, Idx, [](AAWGFighterCharacter* F)
+				{
+					F->RemplirChakraPourTest();
+					F->DoPower1();
+					UE_LOG(LogAWG, Warning, TEXT("TEST awg.Pouvoir: %s"), *F->GetName());
+				});
+			}));
+
+	static FAutoConsoleCommandWithWorldAndArgs CmdCombo(
+		TEXT("awg.Combo"),
+		TEXT("awg.Combo [index] : enchaine le combo de base"),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(
+			[](const TArray<FString>& Args, UWorld* Monde)
+			{
+				const int32 Idx = Args.Num() > 0 ? FCString::Atoi(*Args[0]) : 0;
+				PourChaqueCombattant(Monde, Idx, [](AAWGFighterCharacter* F)
+				{
+					F->DoAttack();
+				});
+			}));
+
+	static FAutoConsoleCommandWithWorldAndArgs CmdGrille(
+		TEXT("awg.GrilleFX"),
+		TEXT("Affiche tous les systemes AWG en grille pour reperer ceux qui rendent noir"),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(
+			[](const TArray<FString>& Args, UWorld* Monde)
+			{
+				static const TCHAR* Noms[] = {
+					TEXT("NS_AWG_MW_Water_Splash_Small"), TEXT("NS_AWG_MW_Water_Splash"),
+					TEXT("NS_AWG_MW_Hit"), TEXT("NS_AWG_MW_SwordTrail"),
+					TEXT("NS_AWG_MW_Slash_Large"), TEXT("NS_AWG_MW_CircularWaves"),
+					TEXT("NS_AWG_MW_CircularWave_Burst"), TEXT("NS_AWG_MW_Water_Prison"),
+					TEXT("NS_AWG_MW_Vertical_Wave"), TEXT("NS_AWG_MW_Giant_Wave"),
+					TEXT("NS_AWG_MW_Water_Dragon"), TEXT("NS_AWG_MW_Projectile_Shower"),
+					TEXT("NS_AWG_MW_Water_Projectile"), TEXT("NS_AWG_MW_Buff"),
+					TEXT("NS_AWG_W_Pulse"), TEXT("NS_AWG_W_Radial"),
+					TEXT("NS_AWG_W_Tornado"), TEXT("NS_AWG_W_Whirlwind"),
+					TEXT("NS_AWG_W_Dome"), TEXT("NS_AWG_W_Propulsion"),
+					TEXT("NS_AWG_W_WindUpdraft"), TEXT("NS_AWG_W_Explosion"),
+					TEXT("NS_AWG_W_AirFlow"), TEXT("NS_AWG_Wind_Slash"),
+					TEXT("NS_AWG_SD_Flash"), TEXT("NS_AWG_SD_Shockwave"),
+					TEXT("NS_AWG_SD_Invocation"), TEXT("NS_AWG_SD_Charge") };
+				const int32 N = UE_ARRAY_COUNT(Noms);
+				const int32 ParLigne = 7;
+				for (int32 i = 0; i < N; ++i)
+				{
+					const FString Chemin = FString::Printf(
+						TEXT("/Game/AWG/VFX/%s.%s"), Noms[i], Noms[i]);
+					UNiagaraSystem* Sys = LoadObject<UNiagaraSystem>(nullptr, *Chemin);
+					const FVector Pos(
+						-900.f + (i % ParLigne) * 300.f,
+						-600.f - (i / ParLigne) * 300.f, 30.f);
+					UE_LOG(LogAWG, Warning, TEXT("GRILLE %2d (%s) : (%.0f, %.0f) %s"),
+						i, Noms[i], Pos.X, Pos.Y, Sys ? TEXT("ok") : TEXT("ABSENT"));
+					if (Sys)
+					{
+						if (UNiagaraComponent* NC = UNiagaraFunctionLibrary::SpawnSystemAtLocation(
+							Monde, Sys, Pos))
+						{
+							NC->SetCastShadow(false);
+							UAWGFXComponent::Ephemere(NC, 6.f);
+						}
+					}
+				}
+			}));
+
+	static FAutoConsoleCommandWithWorldAndArgs CmdEsquive(
+		TEXT("awg.Esquive"),
+		TEXT("awg.Esquive [index] [x] [y] : esquive/teleport dans la direction donnee"),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(
+			[](const TArray<FString>& Args, UWorld* Monde)
+			{
+				const int32 Idx = Args.Num() > 0 ? FCString::Atoi(*Args[0]) : 0;
+				const float X = Args.Num() > 1 ? FCString::Atof(*Args[1]) : 1.f;
+				const float Y = Args.Num() > 2 ? FCString::Atof(*Args[2]) : 0.f;
+				PourChaqueCombattant(Monde, Idx, [X, Y](AAWGFighterCharacter* F)
+				{
+					F->RemplirChakraPourTest();
+					F->DoDodge(FVector2D(X, Y));
+				});
+			}));
+
+	static FAutoConsoleCommandWithWorldAndArgs CmdDash(
+		TEXT("awg.Nage"),
+		TEXT("awg.Nage [index] : declenche le dash aquatique (touche Shift)"),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(
+			[](const TArray<FString>& Args, UWorld* Monde)
+			{
+				const int32 Idx = Args.Num() > 0 ? FCString::Atoi(*Args[0]) : 0;
+				PourChaqueCombattant(Monde, Idx, [](AAWGFighterCharacter* F)
+				{
+					F->RemplirChakraPourTest();
+					F->DoDashPressed();
+				});
+			}));
 }

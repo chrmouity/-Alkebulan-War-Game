@@ -42,6 +42,27 @@ namespace AWGNiagara
 		}
 		return Load(TEXT("/Game/NiagaraExamples/FX_Explosions/NS_Dirt_Explosion_Small.NS_Dirt_Explosion_Small"));
 	}
+	static UNiagaraSystem* MagicWind(const TCHAR* Nom)
+	{
+		// Systemes du pack Wind VFX, dupliques dans /Game/AWG/VFX.
+		return Load(*FString::Printf(
+			TEXT("/Game/AWG/VFX/NS_AWG_W_%s.NS_AWG_W_%s"), Nom, Nom));
+	}
+
+	static UNiagaraSystem* MagicWater(const TCHAR* Nom)
+	{
+		// Systemes du pack MAGIC WATER, dupliques dans /Game/AWG/VFX.
+		return Load(*FString::Printf(
+			TEXT("/Game/AWG/VFX/NS_AWG_MW_%s.NS_AWG_MW_%s"), Nom, Nom));
+	}
+
+	static UNiagaraSystem* FluidSplash()
+	{
+		// Vraie simulation FLIP 2D (Niagara Fluids) : ecoulement, pression,
+		// eclaboussures physiques. Copie du plugin dans /Game/AWG.
+		return Load(TEXT("/Game/AWG/VFX/NS_AWG_Fluide_Splash.NS_AWG_Fluide_Splash"));
+	}
+
 	static UNiagaraSystem* WindSlash()
 	{
 		// Copie AWG : trail re-parente sur le master additif. C'etait LUI
@@ -50,23 +71,23 @@ namespace AWGNiagara
 		{
 			return Notre;
 		}
-		return Load(TEXT("/Game/VFX_Wind_Pack/VFX_Niagara/NS_Wind_Slash.NS_Wind_Slash"));
+		return Load(TEXT("/Game/AWG/VFX/NS_AWG_Wind_Slash.NS_AWG_Wind_Slash"));   // copie assainie
 	}
 	static UNiagaraSystem* WindWhirlwind()
 	{
-		return Load(TEXT("/Game/VFX_Wind_Pack/VFX_Niagara/NS_Wind_Whirlwind.NS_Wind_Whirlwind"));
+		return Load(TEXT("/Game/AWG/VFX/NS_AWG_W_Whirlwind.NS_AWG_W_Whirlwind"));   // copie assainie
 	}
 	static UNiagaraSystem* WindBurst()
 	{
-		return Load(TEXT("/Game/VFX_Wind_Pack/VFX_Niagara/NS_Wind_Burst.NS_Wind_Burst"));
+		return Load(TEXT("/Game/AWG/VFX/NS_AWG_W_Burst.NS_AWG_W_Burst"));   // copie assainie
 	}
 	static UNiagaraSystem* WindTornado()
 	{
-		return Load(TEXT("/Game/VFX_Wind_Pack/VFX_Niagara/NS_Wind_Tornado.NS_Wind_Tornado"));
+		return Load(TEXT("/Game/AWG/VFX/NS_AWG_W_Tornado.NS_AWG_W_Tornado"));   // copie assainie
 	}
 	static UNiagaraSystem* WindExplosion()
 	{
-		return Load(TEXT("/Game/VFX_Wind_Pack/VFX_Niagara/NS_Wind_Explosion.NS_Wind_Explosion"));
+		return Load(TEXT("/Game/AWG/VFX/NS_AWG_W_Explosion.NS_AWG_W_Explosion"));
 	}
 }
 
@@ -189,7 +210,10 @@ namespace AWGFX
 	// SkyLight, qui laissait au noir toute matiere eclairee hors du soleil. Les
 	// deux sont corrigees cote assets, pas en eteignant les effets.
 	// Ces interrupteurs restent la pour isoler un effet suspect en direct.
-	static bool bDiagSansPoussiere = false;
+	// Mesure en capture : la fumee du pack rend en gris tres sombre sous
+	// l'exposition verrouillee du jeu et couvre le sable. Coupee par defaut ;
+	// awg.SansPoussiere 0 la remet pour comparaison.
+	static bool bDiagSansPoussiere = true;
 	static FAutoConsoleVariableRef CVarSansPoussiere(
 		TEXT("awg.SansPoussiere"), bDiagSansPoussiere,
 		TEXT("1 = ne pas jouer l'explosion de poussiere aux impacts"));
@@ -201,6 +225,12 @@ namespace AWGFX
 	static FAutoConsoleVariableRef CVarSansApparition(
 		TEXT("awg.SansApparition"), bDiagSansApparition,
 		TEXT("1 = ne pas afficher la creature d'apparition (leviathan / panthere)"));
+	// Le compagnon qui planait a cote du combattant est desactive par defaut :
+	// la creature ne doit apparaitre que lancee sur l'adversaire.
+	static bool bCompagnonFlottant = false;
+	static FAutoConsoleVariableRef CVarCompagnon(
+		TEXT("awg.CompagnonFlottant"), bCompagnonFlottant,
+		TEXT("1 = reafficher la creature qui plane a cote du combattant"));
 	static bool bDiagSansTourbillon = false;
 	static FAutoConsoleVariableRef CVarSansTourbillon(
 		TEXT("awg.SansTourbillon"), bDiagSansTourbillon,
@@ -440,31 +470,12 @@ void UAWGFXComponent::BeginPlay()
 
 void UAWGFXComponent::SpawnCard(const FVector& Loc, const FRotator& Rot,
 	const FVector& StartScale, const FVector& EndScale, float Life,
-	const FLinearColor& Color, UStaticMesh* Mesh, const FVector& Velocity, float SpinRate)
+	const FLinearColor& Color, UStaticMesh* Mesh, const FVector& Velocity,
+	float SpinRate)
 {
-	FAWGMote* M = SpawnMote(Loc, StartScale, EndScale, Life, Color, Velocity, 0.f,
-		SpinRate, Mesh ? Mesh : PlaneMesh.Get());
-	if (!M || !M->Comp)
-	{
-		return;
-	}
-	M->Comp->SetWorldRotation(Rot);
-
-	// Cards render through the additive instance: the shape reads by what it
-	// adds to the image, so the texture's black background simply vanishes.
-	UMaterialInstanceDynamic* CardMat = M->CardMID ? M->CardMID.Get() : M->MID.Get();
-	if (CardMat)
-	{
-		if (UTexture2D* Foam = LoadObject<UTexture2D>(nullptr,
-			TEXT("/Game/FX/Textures/T_FoamShapes.T_FoamShapes")))
-		{
-			CardMat->SetTextureParameterValue(TEXT("PatternTex"), Foam);
-		}
-		CardMat->SetVectorParameterValue(TEXT("Color"), Color);
-		CardMat->SetScalarParameterValue(TEXT("UVTile"), 0.30f);
-		CardMat->SetScalarParameterValue(TEXT("FlowSpeed"), 0.f);
-		CardMat->SetScalarParameterValue(TEXT("EmissiveNits"), 9500.f);
-	}
+	// DESACTIVE (exclusivite des packs, demande de Chris) : les cartes
+	// blanches pointues modelisees en code n'existent plus.
+	return;
 }
 
 void UAWGFXComponent::Configure(const FAWGElementFX& InFX)
@@ -527,7 +538,7 @@ void UAWGFXComponent::Configure(const FAWGElementFX& InFX)
 			ApparitionMID->SetScalarParameterValue(TEXT("FlowSpeed"), FlowSpeed);
 			ApparitionMID->SetScalarParameterValue(TEXT("Foam"), FX.Element == EAWGElement::Water ? 1.f : 0.28f);
 			ApparitionMID->SetScalarParameterValue(TEXT("Refract"), FX.Element == EAWGElement::Water ? 0.65f : 0.12f);
-			ApparitionMID->SetScalarParameterValue(TEXT("EmissiveNits"), 7200.f);
+			ApparitionMID->SetScalarParameterValue(TEXT("EmissiveNits"), 514.f);
 			for (int32 i = 0; i < ApparitionComp->GetNumMaterials(); ++i)
 			{
 				ApparitionComp->SetMaterial(i, ApparitionMID);
@@ -556,7 +567,7 @@ void UAWGFXComponent::Configure(const FAWGElementFX& InFX)
 			CoilMID->SetScalarParameterValue(TEXT("FlowSpeed"), FlowSpeed);
 			CoilMID->SetScalarParameterValue(TEXT("Foam"), FX.Element == EAWGElement::Water ? 1.f : 0.28f);
 			CoilMID->SetScalarParameterValue(TEXT("Refract"), FX.Element == EAWGElement::Water ? 0.65f : 0.12f);
-			CoilMID->SetScalarParameterValue(TEXT("EmissiveNits"), 7200.f);
+			CoilMID->SetScalarParameterValue(TEXT("EmissiveNits"), 514.f);
 			for (int32 i = 0; i < CoilComp->GetNumMaterials(); ++i)
 			{
 				CoilComp->SetMaterial(i, CoilMID);
@@ -632,7 +643,7 @@ void UAWGFXComponent::ApplyEnergySkin(UMeshComponent* Comp, UMaterialInterface* 
 		OutMID->SetScalarParameterValue(TEXT("UVTile"), bWater ? 1.0f : 1.45f);
 		if (!bWater)
 		{
-			OutMID->SetScalarParameterValue(TEXT("EmissiveNits"), 10500.f);
+			OutMID->SetScalarParameterValue(TEXT("EmissiveNits"), 750.f);
 		}
 	}
 	if (Base)
@@ -684,7 +695,7 @@ USkeletalMeshComponent* UAWGFXComponent::MakeAnimatedVisual(USkeletalMesh* Mesh,
 	// tearing open into ragged energy streams.
 	const bool bWater = (FX.Element == EAWGElement::Water);
 	const FLinearColor BodyColor = bWater ? FX.Color
-		: FLinearColor(0.35f, 0.38f, 0.42f, 1.f);
+		: FLinearColor(0.78f, 0.82f, 0.88f, 1.f);   // tempete claire, pas grise
 	ApplyEnergySkin(Comp, LoadCreatureMaterial(), BodyColor, FlowSpeed,
 		bWater, OutMID, /*TexAmount=*/0.28f, /*EmissiveNits=*/7200.f);
 
@@ -708,7 +719,7 @@ USkeletalMeshComponent* UAWGFXComponent::MakeAnimatedVisual(USkeletalMesh* Mesh,
 		SM->SetScalarParameterValue(TEXT("Opacity"), 0.12f);
 		SM->SetScalarParameterValue(TEXT("FlowSpeed"), FlowSpeed * 3.f);
 		SM->SetScalarParameterValue(TEXT("Foam"), 1.2f);
-		SM->SetScalarParameterValue(TEXT("EmissiveNits"), 7200.f);
+		SM->SetScalarParameterValue(TEXT("EmissiveNits"), 514.f);
 		SM->SetScalarParameterValue(TEXT("TexAmount"), 0.f);
 		SM->SetScalarParameterValue(TEXT("Dissolve"), 0.30f);
 		for (int32 i = 0; i < Shell->GetNumMaterials(); ++i)
@@ -802,62 +813,8 @@ FAWGMote* UAWGFXComponent::SpawnMote(const FVector& Loc, const FVector& StartSca
 	float Life, const FLinearColor& Color, const FVector& Velocity, float Gravity,
 	float SpinRate, UStaticMesh* Override)
 {
-	FAWGMote* M = AcquireMote();
-	if (!M || !M->Comp)
-	{
-		return nullptr;
-	}
-	M->Comp->SetStaticMesh(Override ? Override : SphereMesh.Get());
-	M->Age = 0.f;
-	M->Life = FMath::Max(0.05f, Life);
-	M->StartScale = StartScale;
-	M->EndScale = EndScale;
-	M->Velocity = Velocity;
-	M->Gravity = Gravity;
-	M->SpinRate = SpinRate;
-	M->Color = Color;
-	M->bActive = true;
-	M->Comp->SetWorldLocation(Loc);
-	M->Comp->SetWorldScale3D(StartScale);
-	M->Comp->SetWorldRotation(FRotator(0.f, FMath::FRandRange(0.f, 360.f), 0.f));
-	M->Comp->SetVisibility(true);
-	// Every mote blends additively. Measured in game, the translucent-lit skin
-	// with Opacity 1 turned splashes, shards and ground pools into opaque black
-	// plates that swallowed the arena; an additive effect can only add light.
-	if (M->CardMID)
-	{
-		M->Comp->SetMaterial(0, M->CardMID);
-		M->CardMID->SetVectorParameterValue(TEXT("Color"), Color);
-		M->CardMID->SetScalarParameterValue(TEXT("EmissiveNits"), 5200.f);
-		M->CardMID->SetScalarParameterValue(TEXT("UVTile"), 1.f);
-	}
-	else if (M->MID)
-	{
-		M->Comp->SetMaterial(0, M->MID);
-	}
-	if (M->MID)
-	{
-		M->MID->SetVectorParameterValue(TEXT("Color"), Color);
-		M->MID->SetScalarParameterValue(TEXT("FlowSpeed"), FlowSpeed);
-		M->MID->SetScalarParameterValue(TEXT("Foam"), FX.Element == EAWGElement::Water ? 1.f : 0.28f);
-		M->MID->SetScalarParameterValue(TEXT("Refract"), FX.Element == EAWGElement::Water ? 0.55f : 0.10f);
-		M->MID->SetScalarParameterValue(TEXT("Opacity"), 1.f);
-		M->MID->SetScalarParameterValue(TEXT("EmissiveNits"), 5200.f);
-
-		// Flat splash shard, Storm-style: a torn card, not a glowing ball.
-		if (Override && Override == PlaneMesh.Get())
-		{
-			if (UTexture2D* Flake = LoadObject<UTexture2D>(nullptr,
-				TEXT("/Game/FX/Textures/T_FlakeAtlas.T_FlakeAtlas")))
-			{
-				M->MID->SetTextureParameterValue(TEXT("PatternTex"), Flake);
-			}
-			M->MID->SetScalarParameterValue(TEXT("UVTile"), 0.5f);
-			M->MID->SetScalarParameterValue(TEXT("FlowSpeed"), 0.f); // shard, frozen shape
-			M->MID->SetScalarParameterValue(TEXT("EmissiveNits"), 9500.f);
-		}
-	}
-	return M;
+	// DESACTIVE (exclusivite des packs) : plus d'eclats/traits proceduraux.
+	return nullptr;
 }
 
 void UAWGFXComponent::UpdateMotes(float DeltaTime)
@@ -1009,6 +966,11 @@ void UAWGFXComponent::UpdateClones(float DeltaTime)
 
 // ------------------------------------------------------------------ effects
 
+UNiagaraComponent* UAWGFXComponent::Ephemere(UNiagaraComponent* C, float Secondes)
+{
+	return AWGFX::Ephemere(C, Secondes);
+}
+
 void UAWGFXComponent::PlayFX(const TCHAR* Name, float Volume, float Pitch)
 {
 	const FString Path = FString::Printf(TEXT("/Game/FX/Audio/%s.%s"), Name, Name);
@@ -1025,15 +987,54 @@ void UAWGFXComponent::PlayFX(const TCHAR* Name, float Volume, float Pitch)
 
 void UAWGFXComponent::OnAttackStarted(float Duration, bool bHeavy)
 {
+	// La maitresse de l'eau s'enveloppe de son element quand elle frappe.
+	if (FX.Element == EAWGElement::Water)
+	{
+		EnveloppeRestante = FMath::Max(EnveloppeRestante, Duration + 0.25f);
+	}
 	TrailRemaining = Duration;
 	bHeavyAttack = bHeavy;
 	bLimbPosValid = false;
 	PlayFX(TEXT("whoosh_vent"), bHeavy ? 0.7f : 0.45f,
 		(FX.Element == EAWGElement::Water) ? 0.85f : 1.1f);
 
+	// VENT : chaque frappe legere de la Panthere claque une impulsion d'air.
+	if (FX.Element == EAWGElement::Wind && !bHeavy)
+	{
+		if (UNiagaraSystem* Pl = AWGNiagara::MagicWind(TEXT("Pulse")))
+		{
+			AWGFX::Ephemere(AWGFX::NoShadow(UNiagaraFunctionLibrary::SpawnSystemAtLocation(
+				GetWorld(), Pl,
+				GetOwner()->GetActorLocation()
+					+ GetOwner()->GetActorForwardVector() * 100.f + FVector(0, 0, 45.f),
+				GetOwner()->GetActorRotation())), Duration + 0.5f);
+		}
+	}
+
+	// MAGIC WATER : chaque frappe de Meyo tranche avec une lame d'eau du pack,
+	// et les coups lourds declenchent la grande entaille.
+	if (FX.Element == EAWGElement::Water)
+	{
+		if (UNiagaraSystem* Lame = AWGNiagara::MagicWater(
+				bHeavy ? TEXT("Slash_Large") : TEXT("SwordTrail")))
+		{
+			AWGFX::Ephemere(AWGFX::NoShadow(UNiagaraFunctionLibrary::SpawnSystemAtLocation(
+				GetWorld(), Lame,
+				GetOwner()->GetActorLocation()
+					+ GetOwner()->GetActorForwardVector() * 110.f + FVector(0, 0, 55.f),
+				GetOwner()->GetActorRotation())), Duration + 0.6f);
+		}
+	}
+
 	// Wind fighters cut the air with the pack's pro slash system.
 	if (FX.Element == EAWGElement::Wind && bHeavy)
 	{
+		if (UNiagaraSystem* Ra = AWGNiagara::MagicWind(TEXT("Radial")))
+		{
+			AWGFX::Ephemere(AWGFX::NoShadow(UNiagaraFunctionLibrary::SpawnSystemAtLocation(
+				GetWorld(), Ra,
+				GetOwner()->GetActorLocation() - FVector(0, 0, 78.f))), 1.3f);
+		}
 		if (UNiagaraSystem* Slash = AWGFX::bDiagSansVent ? nullptr : AWGNiagara::WindSlash())
 		{
 			AWGFX::Ephemere(AWGFX::NoShadow(UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), Slash,
@@ -1129,6 +1130,32 @@ void UAWGFXComponent::UpdateTrail(float DeltaTime)
 
 void UAWGFXComponent::OnPowerStarted(float Duration, bool bUltimate)
 {
+	// TORNADE : le combo de pouvoir du vent s'ouvre sur une tornade du pack.
+	if (FX.Element == EAWGElement::Wind)
+	{
+		if (UNiagaraSystem* To = AWGNiagara::MagicWind(TEXT("Tornado")))
+		{
+			AWGFX::Ephemere(AWGFX::NoShadow(UNiagaraFunctionLibrary::SpawnSystemAtLocation(
+				GetWorld(), To,
+				GetOwner()->GetActorLocation() - FVector(0, 0, 82.f))),
+				Duration + 0.8f);
+		}
+	}
+
+	// VORTEX : le combo de pouvoir de l'eau s'ouvre sur un vrai tourbillon.
+	if (FX.Element == EAWGElement::Water)
+	{
+		if (UNiagaraSystem* Vx = AWGNiagara::MagicWater(TEXT("CircularWaves")))
+		{
+			AWGFX::Ephemere(AWGFX::NoShadow(UNiagaraFunctionLibrary::SpawnSystemAtLocation(
+				GetWorld(), Vx,
+				GetOwner()->GetActorLocation() - FVector(0, 0, 82.f))),
+				Duration + 0.8f);
+		}
+		// L'eau du pack suffit : les anneaux et le chakra maison sont coupes
+		// (demande de Chris — seul MAGIC WATER habille ses pouvoirs).
+		return;
+	}
 	// Water surges deep; the storm-panther announces itself with a roar.
 	if (FX.Element == EAWGElement::Wind && bUltimate)
 	{
@@ -1164,6 +1191,16 @@ void UAWGFXComponent::OnPowerStarted(float Duration, bool bUltimate)
 void UAWGFXComponent::UpdateCoil(float DeltaTime)
 {
 	USceneComponent* Coil = CoilVisual();
+	// Second objet qui planait a cote du combattant. Meme regle que
+	// l'apparition : la creature n'existe que lancee sur l'adversaire.
+	if (!AWGFX::bCompagnonFlottant)
+	{
+		if (Coil && Coil->IsVisible())
+		{
+			Coil->SetVisibility(false, /*bPropagateToChildren=*/true);
+		}
+		return;
+	}
 	if (CoilRemaining <= 0.f)
 	{
 		if (Coil && Coil->IsVisible())
@@ -1255,7 +1292,7 @@ void UAWGFXComponent::UpdateCoil(float DeltaTime)
 				const float A = FMath::FRandRange(0.f, 2.f * PI);
 				SpawnMote(Feet + FVector(0.f, 0.f, FMath::FRandRange(40.f, 200.f)),
 					FVector(0.10f, 0.05f, 0.008f), FVector(0.06f, 0.03f, 0.005f), 1.1f,
-					FLinearColor(0.10f, 0.32f, 0.12f, 1.f),
+					FLinearColor(0.42f, 0.95f, 0.52f, 1.f),   // vert lisible, pas noir
 					FVector(-FMath::Sin(A), FMath::Cos(A), 0.f) * 380.f
 						+ FVector(0.f, 0.f, 60.f), 500.f, 720.f);
 			}
@@ -1271,8 +1308,46 @@ void UAWGFXComponent::UpdateCoil(float DeltaTime)
 
 void UAWGFXComponent::OnDashStarted(float Duration)
 {
-	PlayFX(TEXT("whoosh_vent"), 0.55f, 1.25f);
+	// Meyo nage : le dash doit se produire DANS son pouvoir d'eau, pas a sec.
+	if (FX.Element == EAWGElement::Water)
+	{
+		PlayFX(TEXT("splash_eau"), 1.0f, 0.9f);
+		if (UNiagaraSystem* Onde = AWGNiagara::MagicWater(TEXT("CircularWave_Burst")))
+		{
+			// bref : l'eau ponctue le dash, elle ne traine pas sur le sable
+			AWGFX::Ephemere(AWGFX::NoShadow(UNiagaraFunctionLibrary::SpawnSystemAtLocation(
+				GetWorld(), Onde,
+				GetComponentLocation() - FVector(0, 0, 80.f))), 0.7f);
+		}
+		// Voile d'eau qui l'enveloppe : elle nage bien DANS son pouvoir,
+		// jamais a sec au milieu de l'arene.
+		const FVector C = GetComponentLocation();
+		const FLinearColor Eau(0.55f, 0.86f, 1.f, 1.f);
+		for (int32 i = 0; i < 10; ++i)
+		{
+			const float A = (float)i / 10.f * 2.f * PI;
+			const FVector R(FMath::Cos(A), FMath::Sin(A), 0.f);
+			SpawnCard(C + R * 55.f + FVector(0, 0, FMath::FRandRange(-30.f, 70.f)),
+				FRotationMatrix::MakeFromZX(R, FVector::UpVector).Rotator(),
+				FVector(0.9f), FVector(1.9f), Duration + 0.18f, Eau,
+				ArcSheetMesh.Get(), R * 90.f, FMath::FRandRange(-120.f, 120.f));
+		}
+	}
+	else
+	{
+		PlayFX(TEXT("whoosh_vent"), 0.55f, 1.25f);
+		if (UNiagaraSystem* Pr = AWGNiagara::MagicWind(TEXT("Propulsion")))
+		{
+			AWGFX::Ephemere(AWGFX::NoShadow(UNiagaraFunctionLibrary::SpawnSystemAtLocation(
+				GetWorld(), Pr, GetComponentLocation() - FVector(0, 0, 70.f),
+				GetOwner()->GetActorRotation())), 1.2f);
+		}
+	}
 	DashRemaining = Duration;
+	if (FX.Element == EAWGElement::Water)
+	{
+		EnveloppeRestante = FMath::Max(EnveloppeRestante, Duration + 0.45f);
+	}
 	CloneAccum = 0.f;
 	const FVector Base = GetComponentLocation();
 	for (int32 i = 0; i < 14; ++i)
@@ -1293,99 +1368,63 @@ void UAWGFXComponent::OnHitLanded(const FVector& WorldLocation)
 		PlayFX(TEXT("splash_eau"), 0.6f, 1.0f);
 	}
 
-	// Niagara layer (pro systems from the free packs): sand kicked off the
-	// ground by every landed blow, wind burst on wind hits.
-	if (!AWGFX::bDiagSansPoussiere)
+	// IMPACTS 100 % PACKS ELEMENTAIRES (regle de Chris) : eau = MAGIC WATER,
+	// vent = Wind VFX. Aucune carte maison, aucun SPELLDROP ici.
+	auto Jouer = [&](const TCHAR* Chemin, float Duree, float Echelle)
 	{
-		if (UNiagaraSystem* Dirt = AWGNiagara::DirtHit())
+		if (UNiagaraSystem* Sys = LoadObject<UNiagaraSystem>(nullptr, Chemin))
 		{
-			AWGFX::Ephemere(AWGFX::SubstituerFumee(AWGFX::NoShadow(UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), Dirt,
-				FVector(WorldLocation.X, WorldLocation.Y,
-					GetOwner()->GetActorLocation().Z - 80.f)))), 2.5f);
+			if (UNiagaraComponent* NC = UNiagaraFunctionLibrary::SpawnSystemAtLocation(
+				GetWorld(), Sys, WorldLocation))
+			{
+				NC->SetCastShadow(false);
+				NC->SetWorldScale3D(FVector(Echelle));
+				AWGFX::Ephemere(NC, Duree);
+			}
 		}
-	}
-	if (!bWater)
-	{
-		if (UNiagaraSystem* Burst = AWGFX::bDiagSansVent ? nullptr : AWGNiagara::WindBurst())
-		{
-			AWGFX::Ephemere(AWGFX::NoShadow(UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), Burst, WorldLocation)), 1.4f);
-		}
-	}
-
-	// Storm-style burst: flat torn shards thrown out of the impact, each one a
-	// readable card — the reference splashes are SHAPES, never dust.
-	const FLinearColor ShardCol = bWater
-		? FLinearColor(0.72f, 0.88f, 1.f, 1.f) : FLinearColor(0.95f, 0.97f, 1.f, 1.f);
-	for (int32 i = 0; i < 7; ++i)
-	{
-		const float A = FMath::FRandRange(0.f, 2.f * PI);
-		const FVector Dir(FMath::Cos(A), FMath::Sin(A), FMath::FRandRange(0.4f, 1.2f));
-		SpawnMote(WorldLocation + FVector(0, 0, 10.f),
-			FVector(FMath::FRandRange(0.22f, 0.42f)), FVector(0.06f), 0.55f, ShardCol,
-			Dir.GetSafeNormal() * FMath::FRandRange(260.f, 520.f), 780.f,
-			FMath::FRandRange(300.f, 900.f), PlaneMesh.Get());
-	}
-
-	// Radial impact star flashed at the camera + a ring of sparkle dots — the
-	// reference impact grammar, present on every landed hit.
-	FRotator FaceCam(0.f, 0.f, 0.f);
-	if (const APlayerController* PC = GetWorld()->GetFirstPlayerController())
-	{
-		if (PC->PlayerCameraManager)
-		{
-			const FVector ToCam =
-				PC->PlayerCameraManager->GetCameraLocation() - WorldLocation;
-			FaceCam = FRotationMatrix::MakeFromZ(ToCam.GetSafeNormal()).Rotator();
-		}
-	}
-	SpawnCard(WorldLocation, FaceCam, FVector(1.1f), FVector(2.4f), 0.20f,
-		FLinearColor::White, EtoileMesh.Get(), FVector::ZeroVector,
-		FMath::FRandRange(-240.f, 240.f));
-	for (int32 i = 0; i < 10; ++i)
-	{
-		const float A = 2.f * PI * i / 10.f;
-		SpawnMote(WorldLocation, FVector(0.05f), FVector(0.012f), 0.34f,
-			FLinearColor::White,
-			FVector(FMath::Cos(A), FMath::Sin(A), 0.35f) * 520.f, 300.f);
-	}
-
-	// Water stays: a saturated pool spreads on the sand and lingers.
+	};
+	// L'impact montre L'ELEMENT d'abord (eau = MAGIC WATER, vent = Wind VFX),
+	// souligne par l'onde SPELLDROP comme dans la version validee de 17h47.
+	// (Seul le SD_Flash reste ecarte : son fond fume = le grand carre noir.)
+	Jouer(TEXT("/Game/AWG/VFX/NS_AWG_SD_Shockwave.NS_AWG_SD_Shockwave"), 1.0f, 1.0f);
 	if (bWater)
 	{
-		SpawnCard(FVector(WorldLocation.X, WorldLocation.Y,
-				GetOwner()->GetActorLocation().Z - 86.f),
-			FRotator::ZeroRotator, FVector(1.4f, 1.4f, 1.f), FVector(2.4f, 2.4f, 1.f),
-			2.2f, FLinearColor(0.10f, 0.45f, 0.95f, 1.f), PlaneMesh.Get());
+		// MW_Hit ecarte : son fond de flipbook est NOIR dans le pack lui-meme
+		// (flagrant delit en capture, etat d'origine, EV 12). L'eclaboussure
+		// du meme pack porte l'element.
+		Jouer(TEXT("/Game/AWG/VFX/NS_AWG_MW_Water_Splash_Small.NS_AWG_MW_Water_Splash_Small"),
+			1.6f, 1.0f);
 	}
-
-	// Impact shell from the burst mesh, if the fighter has one.
-	if (FX.BurstMesh)
+	else
 	{
-		SpawnMote(WorldLocation, FVector(0.12f), FVector(0.9f), 0.32f, FX.Color,
-			FVector::ZeroVector, 0.f, 90.f, FX.BurstMesh);
-	}
-
-	// Water splashes outward and falls; wind blows through and vanishes.
-	const int32 Count = bWater ? 46 : 32;
-	for (int32 i = 0; i < Count; ++i)
-	{
-		const FVector Dir = FMath::VRand() + FVector(0, 0, bWater ? 0.7f : 0.f);
-		const FVector V = Dir.GetSafeNormal() * FMath::FRandRange(240.f, 620.f);
-		if (bWater)
+		Jouer(TEXT("/Game/AWG/VFX/NS_AWG_W_Pulse.NS_AWG_W_Pulse"), 1.2f, 1.0f);
+		if (!AWGFX::bDiagSansVent)
 		{
-			SpawnMote(WorldLocation, FVector(FMath::FRandRange(0.05f, 0.11f)), FVector(0.012f),
-				FMath::FRandRange(0.35f, 0.7f), FX.Color, V, 900.f);
-		}
-		else
-		{
-			SpawnMote(WorldLocation, FVector(0.26f, 0.045f, 0.045f), FVector(0.6f, 0.004f, 0.004f),
-				0.28f, FX.Color, V * 1.4f);
+			Jouer(TEXT("/Game/AWG/VFX/NS_AWG_W_Radial.NS_AWG_W_Radial"), 1.3f, 0.9f);
 		}
 	}
 }
 
 void UAWGFXComponent::SetHealAura(bool bOn)
 {
+	if (bOn && FX.Element == EAWGElement::Wind)
+	{
+		if (UNiagaraSystem* Up = AWGNiagara::MagicWind(TEXT("WindUpdraft")))
+		{
+			AWGFX::Ephemere(AWGFX::NoShadow(UNiagaraFunctionLibrary::SpawnSystemAttached(
+				Up, this, NAME_None, FVector::ZeroVector, FRotator::ZeroRotator,
+				EAttachLocation::SnapToTarget, true)), 3.5f);
+		}
+	}
+	if (bOn && FX.Element == EAWGElement::Water)
+	{
+		if (UNiagaraSystem* Buff = AWGNiagara::MagicWater(TEXT("Buff")))
+		{
+			AWGFX::Ephemere(AWGFX::NoShadow(UNiagaraFunctionLibrary::SpawnSystemAttached(
+				Buff, this, NAME_None, FVector::ZeroVector, FRotator::ZeroRotator,
+				EAttachLocation::SnapToTarget, true)), 3.5f);
+		}
+	}
 	if (bHealAura == bOn)
 	{
 		return;
@@ -1486,6 +1525,41 @@ void UAWGFXComponent::SetMaxPowerAura(bool bOn)
 	}
 }
 
+void UAWGFXComponent::UpdateSillageEau(float DeltaTime)
+{
+	// Les couches de cartes maison dessinaient des formes geometriques
+	// bizarres autour de Meyo (retire a la demande de Chris). L'eau qui
+	// accompagne ses deplacements vient du pack MAGIC WATER : une vraie
+	// eclaboussure a chaque appui de course, rien d'autre.
+	if (FX.Element != EAWGElement::Water)
+	{
+		return;
+	}
+	AActor* Own = GetOwner();
+	if (!Own)
+	{
+		return;
+	}
+	const float Vitesse = Own->GetVelocity().Size2D();
+	if (Vitesse < 80.f)
+	{
+		SillageAccum = 0.f;
+		return;
+	}
+	SillageAccum += DeltaTime;
+	// une eclaboussure par appui : cadence calee sur la foulee du jog
+	if (SillageAccum >= 0.30f)
+	{
+		SillageAccum = 0.f;
+		if (UNiagaraSystem* Pas = AWGNiagara::MagicWater(TEXT("Water_Splash_Small")))
+		{
+			AWGFX::Ephemere(AWGFX::NoShadow(UNiagaraFunctionLibrary::SpawnSystemAtLocation(
+				GetWorld(), Pas,
+				Own->GetActorLocation() - FVector(0, 0, 86.f))), 1.1f);
+		}
+	}
+}
+
 void UAWGFXComponent::UpdateAura(float DeltaTime)
 {
 	const float Target = bAuraOn ? 1.f : 0.f;
@@ -1509,6 +1583,21 @@ void UAWGFXComponent::UpdateAura(float DeltaTime)
 	{
 		ApparitionMID->SetScalarParameterValue(TEXT("Dissolve"),
 			0.04f + 0.08f * (0.5f + 0.5f * FMath::Sin(AuraPulse * 1.9f)));
+	}
+
+	// Le compagnon qui planait a cote du combattant est coupe : la creature
+	// n'existe plus que lancee sur l'adversaire (touche I). Plus rien ne
+	// flotte dans le vide.
+	if (!AWGFX::bCompagnonFlottant)
+	{
+		if (USceneComponent* A = ApparitionVisual())
+		{
+			if (A->IsVisible())
+			{
+				A->SetVisibility(false, /*bPropagateToChildren=*/true);
+			}
+		}
+		return;
 	}
 
 	if (USceneComponent* Appar = ApparitionVisual())
@@ -1650,6 +1739,7 @@ void UAWGFXComponent::TickComponent(float DeltaTime, ELevelTick TickType,
 	UpdateTrail(DeltaTime);
 	UpdateCoil(DeltaTime);
 	UpdateAura(DeltaTime);
+	UpdateSillageEau(DeltaTime);
 
 	if (DashRemaining > 0.f)
 	{

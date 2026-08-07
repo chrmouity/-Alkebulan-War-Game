@@ -122,6 +122,9 @@ public:
 	EAWGElement GetElement() const { return FX.Element; }
 	const FAWGElementFX& GetFX() const { return FX; }
 
+	/** Borne la duree de vie d'une instance Niagara (helper public). */
+	static class UNiagaraComponent* Ephemere(class UNiagaraComponent* C, float Secondes);
+
 	/** Shared with projectiles so every effect uses the same energy look. */
 	static UMaterialInterface* LoadEnergyMaterial();
 
@@ -159,6 +162,15 @@ protected:
 
 	UPROPERTY() TArray<FAWGMote> Motes;
 	UPROPERTY() TArray<FAWGAfterImage> Clones;
+
+	/** Sillage aquatique : Meyo est une maitresse de l'eau, l'element doit
+	 *  vivre sous ses pieds et autour d'elle en permanence, pas seulement
+	 *  quand elle frappe (references Tobirama / Yagura). */
+	float SillageAccum = 0.f;
+	float SillagePhase = 0.f;
+	/** Duree restante de l'enveloppe d'eau (temps forts uniquement). */
+	float EnveloppeRestante = 0.f;
+	void UpdateSillageEau(float DeltaTime);
 
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> ApparitionComp = nullptr;
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> ApparitionMID = nullptr;

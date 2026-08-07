@@ -37,6 +37,9 @@ protected:
 	UPROPERTY() TObjectPtr<UInputAction> Power1Action;
 	UPROPERTY() TObjectPtr<UInputAction> Power2Action;
 	UPROPERTY() TObjectPtr<UInputAction> DashAction;
+	UPROPERTY() TObjectPtr<UInputAction> DodgeAction;
+	/** Dernier axe de deplacement recu (direction de l'esquive). */
+	FVector2D CachedMoveAxis = FVector2D::ZeroVector;
 	UPROPERTY() TObjectPtr<UInputAction> BlockAction;
 	UPROPERTY() TObjectPtr<UInputAction> PowerComboAction;   // [L]
 	UPROPERTY() TObjectPtr<UInputAction> FatalComboAction;   // [Y]
@@ -50,6 +53,7 @@ protected:
 	void OnPower1(const FInputActionValue& Value);
 	void OnPower2(const FInputActionValue& Value);
 	void OnDash(const FInputActionValue& Value);
+	void OnDodge(const FInputActionValue& Value);
 	void OnPowerCombo(const FInputActionValue& Value);
 	void OnFatalCombo(const FInputActionValue& Value);
 	void OnAura(const FInputActionValue& Value);

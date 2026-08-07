@@ -166,6 +166,11 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Fighter")
 	TObjectPtr<USkeletalMesh> Mesh = nullptr;
 
+	/** Tissu Chaos Cloth (robe de Meyo). Simule par-dessus le mesh du corps ;
+	 *  la piece rigide correspondante doit avoir ete retiree du mesh. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Fighter")
+	TObjectPtr<class UChaosClothAsset> RobeCloth = nullptr;
+
 	/** Uniform scale applied to the mesh component. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Fighter")
 	float MeshScale = 1.f;
@@ -198,8 +203,18 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Anims")
 	TObjectPtr<UAnimSequenceBase> RunAnim = nullptr;
 
+	// Nervosite de la foulee. Meyo court plus vif que la Panthere : c'est ce
+	// qui lui donne sa prestance de kunoichi sans changer son clip.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Anims")
+	float RunPlayRate = 1.f;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Anims")
 	TObjectPtr<UAnimSequenceBase> JumpAnim = nullptr;
+
+	// Anim jouee sur la touche Shift uniquement. Pour Meyo c'est la nage
+	// dans son pouvoir d'eau ; elle ne doit apparaitre nulle part ailleurs.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Anims")
+	TObjectPtr<UAnimSequenceBase> DashAnim = nullptr;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Anims")
 	TObjectPtr<UAnimSequenceBase> HitReactAnim = nullptr;

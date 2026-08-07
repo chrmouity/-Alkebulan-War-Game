@@ -59,6 +59,29 @@ private:
 
 	UPROPERTY() TObjectPtr<USplineComponent> Spline;
 	UPROPERTY() TObjectPtr<USkeletalMeshComponent> Body;
+	/** Corps statique : le Leviathan et le souffle de vent sont des meshes
+	 *  sculptes, pas des squelettes. Sans lui la creature ne partait jamais. */
+	UPROPERTY() TObjectPtr<UStaticMeshComponent> BodyStatic;
+
+	/**
+	 * Echine : la tete sculptee ne se deforme pas, donc on lui donne un corps.
+	 * Ces segments suivent la trace laissee par la tete avec un retard
+	 * croissant — le serpent d'eau ondule reellement le long de son trajet
+	 * au lieu de glisser comme un bloc rigide.
+	 */
+	/** Dragon d'eau du pack MAGIC WATER, attache au corps du Leviathan. */
+	UPROPERTY() TObjectPtr<class UNiagaraComponent> DragonFX = nullptr;
+
+	/** Nappe d'eau qui submerge l'arene pendant le Leviathan Supreme. */
+	UPROPERTY() TObjectPtr<UStaticMeshComponent> Submersion = nullptr;
+	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> SubmersionMID = nullptr;
+
+	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Segments;
+	UPROPERTY() TArray<TObjectPtr<UMaterialInstanceDynamic>> SegmentMIDs;
+	/** Trace des positions recentes de la tete (la plus recente en tete). */
+	TArray<FVector> Trace;
+	void ConstruireEchine();
+	void MettreAJourEchine(float DeltaTime, float Opacite);
 	UPROPERTY() TObjectPtr<UPointLightComponent> Glow;
 	UPROPERTY() TObjectPtr<UCameraComponent> Cam;
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> MID;
@@ -73,6 +96,9 @@ private:
 	float PhaseT = 0.f;
 	float PathAlpha = 0.f;      // 0..1 along the spline
 	float BaseScale = 1.f;
+	/** Position de la CIBLE le long de la trajectoire (0..1). La creature
+	 *  frappe la, puis continue jusqu'a 1 pour traverser l'adversaire. */
+	float AlphaCible = 0.78f;
 	float TrailAccum = 0.f;
 	float VegScanAccum = 0.f;
 	bool bViewTaken = false;

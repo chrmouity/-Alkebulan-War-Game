@@ -29,6 +29,7 @@ void AAWGPlayerController::BuildInputAssets()
 	Power1Action = MakeAction(TEXT("IA_FightPower1"), EInputActionValueType::Boolean);
 	Power2Action = MakeAction(TEXT("IA_FightPower2"), EInputActionValueType::Boolean);
 	DashAction   = MakeAction(TEXT("IA_FightDash"), EInputActionValueType::Boolean);
+	DodgeAction  = MakeAction(TEXT("IA_FightDodge"), EInputActionValueType::Boolean);
 	BlockAction  = MakeAction(TEXT("IA_FightBlock"), EInputActionValueType::Boolean);
 	PowerComboAction = MakeAction(TEXT("IA_FightPowerCombo"), EInputActionValueType::Boolean);
 	FatalComboAction = MakeAction(TEXT("IA_FightFatalCombo"), EInputActionValueType::Boolean);
@@ -74,6 +75,7 @@ void AAWGPlayerController::BuildInputAssets()
 	Mapping->MapKey(Power1Action, EKeys::G);
 	Mapping->MapKey(Power1Action, EKeys::RightMouseButton);
 	Mapping->MapKey(Power1Action, EKeys::K);
+	Mapping->MapKey(Power1Action, EKeys::I);   // creature signature demandee sur I
 	Mapping->MapKey(Power1Action, EKeys::Gamepad_FaceButton_Top);
 
 	Mapping->MapKey(Power2Action, EKeys::MiddleMouseButton);
@@ -87,6 +89,8 @@ void AAWGPlayerController::BuildInputAssets()
 	Mapping->MapKey(AuraAction, EKeys::Z);                    // healing aura
 	Mapping->MapKey(AuraAction, EKeys::Gamepad_DPad_Up);
 
+	Mapping->MapKey(DodgeAction, EKeys::C);                   // esquive laterale
+	Mapping->MapKey(DodgeAction, EKeys::Gamepad_FaceButton_Right);
 	Mapping->MapKey(DashAction, EKeys::LeftShift);
 	Mapping->MapKey(DashAction, EKeys::Gamepad_RightShoulder);
 
@@ -157,6 +161,7 @@ void AAWGPlayerController::SetupInputComponent()
 		EIC->BindAction(Power1Action, ETriggerEvent::Started, this, &AAWGPlayerController::OnPower1);
 		EIC->BindAction(Power2Action, ETriggerEvent::Started, this, &AAWGPlayerController::OnPower2);
 		EIC->BindAction(DashAction, ETriggerEvent::Started, this, &AAWGPlayerController::OnDash);
+		EIC->BindAction(DodgeAction, ETriggerEvent::Started, this, &AAWGPlayerController::OnDodge);
 		EIC->BindAction(PowerComboAction, ETriggerEvent::Started, this, &AAWGPlayerController::OnPowerCombo);
 		EIC->BindAction(FatalComboAction, ETriggerEvent::Started, this, &AAWGPlayerController::OnFatalCombo);
 		EIC->BindAction(AuraAction, ETriggerEvent::Started, this, &AAWGPlayerController::OnAura);
@@ -174,6 +179,7 @@ AAWGFightingGameMode* AAWGPlayerController::GetSelectingGameMode() const
 void AAWGPlayerController::OnMove(const FInputActionValue& Value)
 {
 	const FVector2D Axis = Value.Get<FVector2D>();
+	CachedMoveAxis = Axis;   // l'esquive lit la direction tenue
 
 	// On the roster screen the stick browses fighters instead of walking.
 	if (AAWGFightingGameMode* GM = GetSelectingGameMode())
@@ -227,6 +233,14 @@ void AAWGPlayerController::OnPower1(const FInputActionValue&)
 void AAWGPlayerController::OnPower2(const FInputActionValue&)
 {
 	if (AAWGFighterCharacter* F = GetFighter()) { F->DoPower2(); }
+}
+
+void AAWGPlayerController::OnDodge(const FInputActionValue&)
+{
+	if (AAWGFighterCharacter* F = GetFighter())
+	{
+		F->DoDodge(CachedMoveAxis);
+	}
 }
 
 void AAWGPlayerController::OnDash(const FInputActionValue&)
