@@ -117,6 +117,17 @@ void AAWGFightingGameMode::BeginPlay()
 			UE_LOG(LogAWG, Warning, TEXT("AutoDuel: combat lance automatiquement"));
 		}, 2.0f, false);
 
+		// -TestC : le scenario de non-regression du bug touche C s'arme tout
+		// seul une fois le combat lance (aucune dependance au timing externe).
+		if (FParse::Param(FCommandLine::Get(), TEXT("TestC")))
+		{
+			FTimerHandle ThTest;
+			GetWorldTimerManager().SetTimer(ThTest, [this]()
+			{
+				GEngine->Exec(GetWorld(), TEXT("awg.TestC"));
+			}, 8.0f, false);
+		}
+
 		// The verification loop also drives the PLAYER: a full power chain
 		// every few seconds, so Meyo's water arts and her cinematic ultimate
 		// fire deterministically in front of the capture.

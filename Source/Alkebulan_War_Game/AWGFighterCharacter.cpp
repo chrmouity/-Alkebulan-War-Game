@@ -278,6 +278,18 @@ void AAWGFighterCharacter::Tick(float DeltaTime)
 		}
 	}
 
+	// Les i-frames sont un ETAT TEMPORAIRE : armees par l'esquive, elles
+	// DOIVENT s'eteindre toutes seules — sinon le combattant devient
+	// definitivement intouchable apres la touche C (bug mesure).
+	if (IFramesRemaining > 0.f)
+	{
+		IFramesRemaining = FMath::Max(0.f, IFramesRemaining - DeltaTime);
+	}
+	if (ClashCooldown > 0.f)
+	{
+		ClashCooldown = FMath::Max(0.f, ClashCooldown - DeltaTime);
+	}
+
 	switch (State)
 	{
 	case EAWGFighterState::Attacking:
@@ -1364,9 +1376,11 @@ void AAWGFighterCharacter::FinishAttack()
 void AAWGFighterCharacter::ReceiveHit(AAWGFighterCharacter* Attacker, const FAWGAttack& Attack)
 {
 	// Esquive parfaite : pendant les i-frames, le coup passe au travers.
+	// (temporaire par construction : le Tick eteint IFramesRemaining)
 	if (IFramesRemaining > 0.f)
 	{
-		UE_LOG(LogAWG, Warning, TEXT("%s esquive le coup (i-frames)"), *GetName());
+		UE_LOG(LogAWG, Warning, TEXT("[HIT] %s esquive (i-frames restants=%.2fs)"),
+			*GetName(), IFramesRemaining);
 		return;
 	}
 	if (State == EAWGFighterState::Dead)
@@ -1395,7 +1409,14 @@ void AAWGFighterCharacter::ReceiveHit(AAWGFighterCharacter* Attacker, const FAWG
 		return;
 	}
 
+	const float HealthBefore = Health;
 	Health = FMath::Max(0.f, Health - Damage);
+	UE_LOG(LogAWG, Warning,
+		TEXT("[HIT] Attacker=%s Victim=%s RawDamage=%.1f FinalDamage=%.1f ")
+		TEXT("HealthBefore=%.1f HealthAfter=%.1f State=%s HitStun=%.2f"),
+		Attacker ? *Attacker->GetName() : TEXT("?"), *GetName(),
+		Attack.Damage, Damage, HealthBefore, Health, *DebugStateName(),
+		Attack.HitStun);
 
 	if (Attacker)
 	{
@@ -1485,6 +1506,15 @@ void AAWGFighterCharacter::ResetForRound(const FTransform& SpawnTransform)
 	State = EAWGFighterState::Neutral;
 	bHasActiveAttack = false;
 	StunRemaining = 0.f;
+	IFramesRemaining = 0.f;
+	ClashCooldown = 0.f;
+	DashRemaining = 0.f;
+	bDodgeOrbit = false;
+	CustomTimeDilation = 1.f;
+	if (Def)
+	{
+		GetCharacterMovement()->MaxWalkSpeed = Def->RunSpeed;
+	}
 	GetCharacterMovement()->SetMovementMode(MOVE_Walking);
 	SetActorTransform(SpawnTransform);
 	GetCharacterMovement()->StopMovementImmediately();
@@ -1600,6 +1630,79 @@ namespace AWGTest
 					F->RemplirChakraPourTest();
 					F->DoDodge(FVector2D(X, Y));
 				});
+			}));
+
+	// Scenario de non-regression du bug touche C : degats avant C, i-frames
+	// PENDANT C, degats APRES C. Verdict lisible dans le log ("TESTC").
+	static FAutoConsoleCommandWithWorldAndArgs CmdTestC(
+		TEXT("awg.TestC"),
+		TEXT("awg.TestC : coup avant C -> C -> coup pendant i-frames -> coup apres C, verdict"),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(
+			[](const TArray<FString>& Args, UWorld* Monde)
+			{
+				if (!Monde) { return; }
+				AAWGFighterCharacter* F = nullptr;
+				for (TActorIterator<AAWGFighterCharacter> It(Monde); It; ++It)
+				{
+					F = *It; break;
+				}
+				if (!F || !F->Opponent)
+				{
+					UE_LOG(LogAWG, Error, TEXT("TESTC: combattants introuvables"));
+					return;
+				}
+				FAWGAttack Coup;
+				Coup.Damage = 5.f;
+				Coup.HitStun = 0.2f;
+				Coup.Knockback = FVector2D(120.f, 60.f);
+
+				// 1) AVANT C : le coup doit faire des degats
+				const float V0 = F->Health;
+				F->ReceiveHit(F->Opponent, Coup);
+				UE_LOG(LogAWG, Warning, TEXT("TESTC 1/4 avant-C : %.1f -> %.1f : %s"),
+					V0, F->Health,
+					F->Health < V0 ? TEXT("OK") : TEXT("ECHEC (aucun degat)"));
+
+				TWeakObjectPtr<AAWGFighterCharacter> W(F);
+				FTimerManager& TM = Monde->GetTimerManager();
+
+				// 2) a 0.6 s : la touche C (apres la fin du hit stun)
+				FTimerHandle Th1;
+				TM.SetTimer(Th1, FTimerDelegate::CreateLambda([W]()
+				{
+					if (!W.IsValid()) { return; }
+					W->RemplirChakraPourTest();
+					W->DoDodge(FVector2D(1.f, 0.f));
+					UE_LOG(LogAWG, Warning, TEXT("TESTC 2/4 touche C : %s"),
+						W->GetFighterState() == EAWGFighterState::Dashing
+							? TEXT("esquive prise") : TEXT("ECHEC (esquive refusee)"));
+				}), 0.6f, false);
+
+				// 3) a 0.75 s : coup PENDANT les i-frames -> doit etre esquive
+				FTimerHandle Th2;
+				TM.SetTimer(Th2, FTimerDelegate::CreateLambda([W, Coup]()
+				{
+					if (!W.IsValid() || !W->Opponent) { return; }
+					const float V = W->Health;
+					W->ReceiveHit(W->Opponent, Coup);
+					UE_LOG(LogAWG, Warning, TEXT("TESTC 3/4 pendant C : %.1f -> %.1f : %s"),
+						V, W->Health,
+						W->Health == V ? TEXT("OK (i-frames actives)")
+									   : TEXT("ECHEC (touche pendant l'esquive)"));
+				}), 0.75f, false);
+
+				// 4) a 2.0 s : coup APRES C -> les degats DOIVENT repasser
+				FTimerHandle Th3;
+				TM.SetTimer(Th3, FTimerDelegate::CreateLambda([W, Coup]()
+				{
+					if (!W.IsValid() || !W->Opponent) { return; }
+					const float V = W->Health;
+					W->ReceiveHit(W->Opponent, Coup);
+					UE_LOG(LogAWG, Warning, TEXT("TESTC 4/4 apres C : %.1f -> %.1f : %s"),
+						V, W->Health,
+						W->Health < V ? TEXT("OK — BUG C CORRIGE")
+									  : TEXT("ECHEC — TOUJOURS INVULNERABLE APRES C"));
+				}), 2.0f, false);
 			}));
 
 	static FAutoConsoleCommandWithWorldAndArgs CmdDash(
