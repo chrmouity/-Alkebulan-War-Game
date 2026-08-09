@@ -1397,11 +1397,11 @@ void UAWGFXComponent::OnHitLanded(const FVector& WorldLocation)
 	}
 	else
 	{
-		Jouer(TEXT("/Game/AWG/VFX/NS_AWG_W_Pulse.NS_AWG_W_Pulse"), 1.2f, 1.0f);
-		if (!AWGFX::bDiagSansVent)
-		{
-			Jouer(TEXT("/Game/AWG/VFX/NS_AWG_W_Radial.NS_AWG_W_Radial"), 1.3f, 0.9f);
-		}
+		// W_Radial ECARTE des impacts : ses debris rocheux rendent en cailloux
+		// noirs flottants (mesure sur captures, copie vierge, 09/08 — le cvar
+		// awg.SansVent existait deja pour ce suspect). W_Pulse porte l'element,
+		// legerement grossi pour garder la presence du vent.
+		Jouer(TEXT("/Game/AWG/VFX/NS_AWG_W_Pulse.NS_AWG_W_Pulse"), 1.2f, 1.15f);
 	}
 }
 

@@ -56,6 +56,9 @@ AAWGFighterCharacter::AAWGFighterCharacter()
 
 	Camera = CreateDefaultSubobject<UCameraComponent>(TEXT("Camera"));
 	Camera->SetupAttachment(SpringArm);
+	// Objectif plus serre que les 90 par defaut : les combattants occupent
+	// l'ecran, visages et matieres restent apprecies pendant le duel.
+	Camera->SetFieldOfView(78.f);
 
 	GetMesh()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 
@@ -67,10 +70,15 @@ AAWGFighterCharacter::AAWGFighterCharacter()
 	// sur l'eclairage de scene). Sans ombre : cout GPU negligeable.
 	FillLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("FillLight"));
 	FillLight->SetupAttachment(RootComponent);
-	FillLight->SetRelativeLocation(FVector(60.f, 0.f, 120.f));
-	FillLight->SetIntensity(520.f);   // calibre sur l exposition verrouillee EV 15.8
+	// Placee un peu plus haut et devant : c'est le VISAGE qu'elle doit ouvrir,
+	// notamment les peaux foncees a contre-jour. Calibre sur l'exposition EV 12
+	// verrouillee — ne pas retoucher sans reprendre toute l'echelle lumineuse.
+	FillLight->SetRelativeLocation(FVector(70.f, 0.f, 135.f));
+	// 3600 cd MESURES contre le soleil de 8200 lux : en dessous, l'appoint
+	// pese moins de 5 % de la lumiere recue et le visage reste une silhouette.
+	FillLight->SetIntensity(3600.f);
 	FillLight->SetIntensityUnits(ELightUnits::Candelas);
-	FillLight->SetAttenuationRadius(420.f);
+	FillLight->SetAttenuationRadius(460.f);
 	FillLight->SetCastShadows(false);
 	FillLight->SetLightColor(FLinearColor(1.f, 0.97f, 0.92f));
 }
@@ -417,8 +425,11 @@ void AAWGFighterCharacter::UpdateDuelCamera(float DeltaTime)
 	FVector LookAt;
 	if (Opponent)
 	{
-		const FVector A = GetActorLocation();
-		const FVector B = Opponent->GetActorLocation();
+		// PREDICTIF : la camera cadre la ou les combattants SERONT, pas ou ils
+		// etaient — un dash ne la depasse plus, l'impact reste dans le champ.
+		const FVector A = GetActorLocation() + GetVelocity() * 0.18f;
+		const FVector B = Opponent->GetActorLocation()
+			+ Opponent->GetVelocity() * 0.18f;
 		FVector Axis = B - A;
 		Axis.Z = 0.f;
 		const float Dist = FMath::Max(1.f, Axis.Size());
@@ -426,14 +437,15 @@ void AAWGFighterCharacter::UpdateDuelCamera(float DeltaTime)
 		const FVector Side = FVector::CrossProduct(FVector::UpVector, Dir);
 
 		// Behind the player along the duel axis, pushed to the side: classic
-		// fighting-game three-quarter framing.
-		const float Back = FMath::Clamp(300.f + Dist * 0.35f, 300.f, 820.f);
-		const float Lateral = FMath::Clamp(120.f + Dist * 0.22f, 120.f, 420.f);
-		const float Height = FMath::Clamp(140.f + Dist * 0.10f, 140.f, 280.f);
+		// fighting-game three-quarter framing. Plus pres qu'avant : les
+		// visages, tissus et textures doivent rester apprecies en jeu.
+		const float Back = FMath::Clamp(260.f + Dist * 0.32f, 260.f, 680.f);
+		const float Lateral = FMath::Clamp(120.f + Dist * 0.22f, 120.f, 400.f);
+		const float Height = FMath::Clamp(130.f + Dist * 0.09f, 130.f, 245.f);
 		CamTarget = A - Dir * Back + Side * Lateral + FVector(0, 0, Height);
 
 		// Aim between the fighters, slightly toward the enemy, chest height.
-		LookAt = FMath::Lerp(A, B, 0.42f) + FVector(0, 0, 95.f);
+		LookAt = FMath::Lerp(A, B, 0.44f) + FVector(0, 0, 98.f);
 	}
 	else
 	{
@@ -443,9 +455,9 @@ void AAWGFighterCharacter::UpdateDuelCamera(float DeltaTime)
 	}
 
 	const FVector NewLoc = FMath::VInterpTo(Camera->GetComponentLocation(),
-		CamTarget, DeltaTime, 5.f);
+		CamTarget, DeltaTime, 6.5f);
 	const FRotator NewRot = FMath::RInterpTo(Camera->GetComponentRotation(),
-		(LookAt - NewLoc).Rotation(), DeltaTime, 6.f);
+		(LookAt - NewLoc).Rotation(), DeltaTime, 7.5f);
 	Camera->SetWorldLocationAndRotation(NewLoc, NewRot);
 }
 
@@ -731,6 +743,7 @@ bool AAWGFighterCharacter::ApplyRowOverride(FAWGAttack& InOut, EAWGChain Chain, 
 	const float Frames = (float)Row->TotalFrames();
 	InOut.Damage = Row->Damage;
 	InOut.Knockback = Row->Knockback;
+	InOut.Reaction = Row->Reaction;
 	InOut.Range = Row->Range;
 	InOut.HitStun = Row->HitstunFrames / 60.f;
 	InOut.ChakraCost = Row->ChakraCost;
@@ -1033,9 +1046,12 @@ void AAWGFighterCharacter::DoBlockPressed()
 	if (FX && Def && Chakra >= Def->MaxChakra * 0.6f)
 	{
 		const bool bEau = (FX->GetElement() == EAWGElement::Water);
+		// Garde vent : W_Whirlwind (vortex enveloppant), PAS W_Dome — son fond
+		// fume est autore sombre dans le pack et rend un grand carre noir a
+		// l'ecran (mesure sur capture le 09/08). Meme regle que MW_Hit/SD_Flash.
 		if (UNiagaraSystem* Mur = LoadObject<UNiagaraSystem>(nullptr, bEau
 			? TEXT("/Game/AWG/VFX/NS_AWG_MW_Vertical_Wave.NS_AWG_MW_Vertical_Wave")
-			: TEXT("/Game/AWG/VFX/NS_AWG_W_Dome.NS_AWG_W_Dome")))
+			: TEXT("/Game/AWG/VFX/NS_AWG_W_Whirlwind.NS_AWG_W_Whirlwind")))
 		{
 			const FVector Devant = GetActorLocation()
 				+ GetActorForwardVector() * 160.f - FVector(0, 0, 80.f);
@@ -1239,8 +1255,12 @@ void AAWGFighterCharacter::UpdateAttack(float DeltaTime)
 					&& Opponent && !Opponent->IsDead())
 				{
 					const bool bEau = (FX->GetElement() == EAWGElement::Water);
+					// MW_Water_Prison ECARTEE : son dome vitreux est autore sur
+					// un fond noir dans le pack (grand carre noir mesure en
+					// capture, copie vierge, 09/08). La grande eclaboussure du
+					// meme pack porte l'enfermement d'eau sans aucun fond.
 					if (UNiagaraSystem* Prison = LoadObject<UNiagaraSystem>(nullptr, bEau
-						? TEXT("/Game/AWG/VFX/NS_AWG_MW_Water_Prison.NS_AWG_MW_Water_Prison")
+						? TEXT("/Game/AWG/VFX/NS_AWG_MW_Water_Splash.NS_AWG_MW_Water_Splash")
 						: TEXT("/Game/AWG/VFX/NS_AWG_W_Whirlwind.NS_AWG_W_Whirlwind")))
 					{
 						if (UNiagaraComponent* NC = UNiagaraFunctionLibrary::SpawnSystemAtLocation(
@@ -1409,31 +1429,71 @@ void AAWGFighterCharacter::ReceiveHit(AAWGFighterCharacter* Attacker, const FAWG
 		return;
 	}
 
+	// --- Categorie de reaction : declaree par l'attaque, sinon derivee ------
+	// Light  <9 degats   : petit recul, stun court, recuperation vive
+	// Medium <12         : stagger marque
+	// Heavy  >=12        : gros recul, stun rallonge
+	// Launch : pop vertical fort (Knockback.Y) -> ouvre le combo aerien
+	// Knockdown : reserve aux finishers declares dans la table
+	EAWGHitReaction Reaction = Attack.Reaction;
+	if (Reaction == EAWGHitReaction::Auto)
+	{
+		if (Attack.Knockback.Y >= 300.f)      { Reaction = EAWGHitReaction::Launch; }
+		else if (Attack.Damage >= 12.f)       { Reaction = EAWGHitReaction::Heavy; }
+		else if (Attack.Damage >= 9.f)        { Reaction = EAWGHitReaction::Medium; }
+		else                                  { Reaction = EAWGHitReaction::Light; }
+	}
+	// Multiplicateurs par categorie : recul, stun, vitesse du clip de reaction.
+	float KnockScale = 1.f, StunScale = 1.f, ReactRate = 2.4f, PopZ = Attack.Knockback.Y;
+	switch (Reaction)
+	{
+	case EAWGHitReaction::Light:     KnockScale = 0.6f; StunScale = 0.85f; ReactRate = 3.0f; break;
+	case EAWGHitReaction::Medium:    break;
+	case EAWGHitReaction::Heavy:     KnockScale = 1.35f; StunScale = 1.25f; ReactRate = 2.0f; break;
+	case EAWGHitReaction::Launch:    KnockScale = 0.9f;  StunScale = 1.5f;  ReactRate = 1.8f;
+	                                 PopZ = FMath::Max(PopZ, 430.f); break;
+	case EAWGHitReaction::Knockdown: KnockScale = 1.5f;  StunScale = 2.0f;  ReactRate = 1.4f; break;
+	default: break;
+	}
+	// Victime deja en l'air : le coup la maintient en jonglage (Storm).
+	if (GetCharacterMovement()->IsFalling() && Reaction != EAWGHitReaction::Launch)
+	{
+		PopZ = FMath::Max(PopZ, 260.f);
+	}
+
 	const float HealthBefore = Health;
 	Health = FMath::Max(0.f, Health - Damage);
+	static const TCHAR* NomsReac[] = { TEXT("Auto"), TEXT("Light"), TEXT("Medium"),
+		TEXT("Heavy"), TEXT("Launch"), TEXT("Knockdown") };
 	UE_LOG(LogAWG, Warning,
 		TEXT("[HIT] Attacker=%s Victim=%s RawDamage=%.1f FinalDamage=%.1f ")
-		TEXT("HealthBefore=%.1f HealthAfter=%.1f State=%s HitStun=%.2f"),
+		TEXT("HealthBefore=%.1f HealthAfter=%.1f State=%s HitStun=%.2f Reaction=%s"),
 		Attacker ? *Attacker->GetName() : TEXT("?"), *GetName(),
 		Attack.Damage, Damage, HealthBefore, Health, *DebugStateName(),
-		Attack.HitStun);
+		Attack.HitStun * StunScale, NomsReac[(int32)Reaction]);
 
 	if (Attacker)
 	{
 		Attacker->ComboHits++;
 		// Knockback away from the attacker
 		const FVector Dir = (GetActorLocation() - Attacker->GetActorLocation()).GetSafeNormal2D();
-		LaunchCharacter(Dir * Attack.Knockback.X + FVector(0, 0, Attack.Knockback.Y), true, true);
+		LaunchCharacter(Dir * Attack.Knockback.X * KnockScale + FVector(0, 0, PopZ), true, true);
+
+		// L'impact grossit avec la categorie : jab discret, heavy qui claque.
+		const float Poids =
+			(Reaction == EAWGHitReaction::Light) ? 0.7f :
+			(Reaction == EAWGHitReaction::Medium) ? 1.f : 1.3f;
 
 		// Camera shake on the attacker's view (player feel)
 		if (APlayerController* PC = Cast<APlayerController>(Attacker->GetController()))
 		{
-			PC->PlayerCameraManager->StartCameraShake(UAWGHitCameraShake::StaticClass(), Attack.HitShake);
+			PC->PlayerCameraManager->StartCameraShake(UAWGHitCameraShake::StaticClass(), Attack.HitShake * Poids);
 		}
 
 		// Hit-stop: both fighters freeze a few frames on contact. This is what
 		// makes a strike feel like it LANDED instead of passing through.
-		const float Freeze = FMath::Clamp(0.05f + Attack.Damage * 0.003f, 0.05f, 0.14f);
+		const float Freeze = FMath::Clamp(
+			(0.05f + Attack.Damage * 0.003f) * Poids, 0.04f, 0.16f);
 		CustomTimeDilation = 0.05f;
 		Attacker->CustomTimeDilation = 0.05f;
 		FTimerHandle StopH;
@@ -1469,13 +1529,14 @@ void AAWGFighterCharacter::ReceiveHit(AAWGFighterCharacter* Attacker, const FAWG
 		// Interrupt whatever we were doing.
 		bHasActiveAttack = false;
 		State = EAWGFighterState::HitStun;
-		StunRemaining = Attack.HitStun;
+		StunRemaining = Attack.HitStun * StunScale;
 		if (Def && Def->HitReactAnim)
 		{
 			// The only non-additive reaction clip available is a full death fall;
-			// play it fast so only the initial recoil reads, as a stagger.
+			// the play rate scales with the reaction category: vif sur un jab,
+			// lourd et lisible sur un heavy/knockdown.
 			CurrentAnim = nullptr;
-			PlayAnim(Def->HitReactAnim, false, 2.4f);
+			PlayAnim(Def->HitReactAnim, false, ReactRate);
 		}
 	}
 }
@@ -1594,14 +1655,29 @@ namespace AWGTest
 					TEXT("NS_AWG_SD_Invocation"), TEXT("NS_AWG_SD_Charge") };
 				const int32 N = UE_ARRAY_COUNT(Noms);
 				const int32 ParLigne = 7;
+				// La grille se pose DEVANT la camera du joueur : chaque rangee
+				// recule, chaque colonne s'ecarte — tout est photographiable.
+				FVector Base(0.f, -600.f, 30.f);
+				FVector Devant = FVector::ForwardVector, Droite = FVector::RightVector;
+				for (TActorIterator<AAWGFighterCharacter> ItF(Monde); ItF; ++ItF)
+				{
+					if (Cast<APlayerController>((*ItF)->GetController()))
+					{
+						Devant = (*ItF)->GetActorForwardVector().GetSafeNormal2D();
+						Droite = FVector::CrossProduct(FVector::UpVector, Devant);
+						Base = (*ItF)->GetActorLocation() + Devant * 620.f
+							- FVector(0, 0, 60.f);
+						break;
+					}
+				}
 				for (int32 i = 0; i < N; ++i)
 				{
 					const FString Chemin = FString::Printf(
 						TEXT("/Game/AWG/VFX/%s.%s"), Noms[i], Noms[i]);
 					UNiagaraSystem* Sys = LoadObject<UNiagaraSystem>(nullptr, *Chemin);
-					const FVector Pos(
-						-900.f + (i % ParLigne) * 300.f,
-						-600.f - (i / ParLigne) * 300.f, 30.f);
+					const FVector Pos = Base
+						+ Droite * (((i % ParLigne) - 3) * 240.f)
+						+ Devant * ((i / ParLigne) * 300.f);
 					UE_LOG(LogAWG, Warning, TEXT("GRILLE %2d (%s) : (%.0f, %.0f) %s"),
 						i, Noms[i], Pos.X, Pos.Y, Sys ? TEXT("ok") : TEXT("ABSENT"));
 					if (Sys)

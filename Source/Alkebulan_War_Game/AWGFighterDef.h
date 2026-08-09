@@ -84,6 +84,18 @@ struct FAWGElementFX
 	TObjectPtr<UAnimSequenceBase> ApparitionAnim = nullptr;
 };
 
+/** How the victim reacts to a landed hit. Auto = derived from damage/knockback. */
+UENUM(BlueprintType)
+enum class EAWGHitReaction : uint8
+{
+	Auto,
+	Light,      // petit recul, stun court
+	Medium,     // stagger marque
+	Heavy,      // gros recul, stun long
+	Launch,     // projection verticale (ouvre le combo aerien)
+	Knockdown   // mise au sol (finishers)
+};
+
 /** One attack in a fighter's move list. Timing is code-driven (no anim notifies needed). */
 USTRUCT(BlueprintType)
 struct FAWGAttack
@@ -92,6 +104,10 @@ struct FAWGAttack
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Attack")
 	FName Name = NAME_None;
+
+	/** Reaction category forced on the victim (Auto = thresholds). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Attack")
+	EAWGHitReaction Reaction = EAWGHitReaction::Auto;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Attack")
 	TObjectPtr<UAnimSequenceBase> Anim = nullptr;

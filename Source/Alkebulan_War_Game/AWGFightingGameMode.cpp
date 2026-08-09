@@ -8,7 +8,9 @@
 #include "EngineUtils.h"
 #include "GameFramework/PlayerStart.h"
 #include "Engine/DirectionalLight.h"
+#include "Engine/SkyLight.h"
 #include "Components/DirectionalLightComponent.h"
+#include "Components/SkyLightComponent.h"
 #include "Kismet/GameplayStatics.h"
 
 AAWGFightingGameMode::AAWGFightingGameMode()
@@ -61,17 +63,38 @@ void AAWGFightingGameMode::BeginPlay()
 		Starts.Num());
 
 	// Runtime ground truth on the sun: what the PLAYERS actually see.
+	// LISIBILITE DES COMBATTANTS (exposition EV 12 VERROUILLEE, on n'y touche
+	// pas) : a 5400 lux la scene restait crepusculaire et les personnages en
+	// silhouette (mesure sur captures le 09/08). On remonte la lumiere de
+	// SCENE — soleil et skylight — sans changer l'exposition : la luminosite
+	// ecran des emissifs Niagara (packs) reste strictement identique.
 	for (TActorIterator<ADirectionalLight> It(GetWorld()); It; ++It)
 	{
 		const FRotator R = (*It)->GetActorRotation();
 		float Lux = 0.f;
-		if (const UDirectionalLightComponent* C =
+		if (UDirectionalLightComponent* C =
 			Cast<UDirectionalLightComponent>((*It)->GetLightComponent()))
 		{
+			if (C->Intensity < 8000.f)
+			{
+				C->SetIntensity(8200.f);
+			}
 			Lux = C->Intensity;
 		}
 		UE_LOG(LogAWG, Warning, TEXT("SOLEIL runtime '%s': pitch=%.0f yaw=%.0f roll=%.0f lux=%.0f"),
 			*(*It)->GetActorLabel(), R.Pitch, R.Yaw, R.Roll, Lux);
+	}
+	for (TActorIterator<ASkyLight> It(GetWorld()); It; ++It)
+	{
+		if (USkyLightComponent* C = (*It)->GetLightComponent())
+		{
+			if (C->Intensity < 0.8f)
+			{
+				C->SetIntensity(0.95f);   // ouvre les ombres : visages lisibles
+				C->MarkRenderStateDirty();
+			}
+			UE_LOG(LogAWG, Warning, TEXT("SKYLIGHT runtime: intensite=%.2f"), C->Intensity);
+		}
 	}
 
 	// Face each other.

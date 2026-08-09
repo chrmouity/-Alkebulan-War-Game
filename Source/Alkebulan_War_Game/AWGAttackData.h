@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Engine/DataTable.h"
+#include "AWGFighterDef.h"
 #include "AWGAttackData.generated.h"
 
 /**
@@ -56,6 +57,10 @@ struct FAWGAttackRow : public FTableRowBase
 	/** XY = horizontal push, Z (Y component) = vertical pop. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Impact")
 	FVector2D Knockback = FVector2D(220.f, 60.f);
+
+	/** Victim reaction category (Auto = derived from damage/knockback). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Impact")
+	EAWGHitReaction Reaction = EAWGHitReaction::Auto;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Impact")
 	float Range = 250.f;
