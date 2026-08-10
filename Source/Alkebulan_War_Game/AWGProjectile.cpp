@@ -122,16 +122,26 @@ void AAWGProjectile::BeginPlay()
 	// le projectile EST un systeme du pack qui vole (vent : impulsion Wind
 	// VFX ; eau : projectile MAGIC WATER).
 	MeshComp->SetVisibility(false);
+	// (MW_Water_Projectile innocente par re-isolation SANS SD_Shockwave le
+	// 10/08 : le carre noir venait de l'onde SPELLDROP des coups simultanes.)
+	// (W_Pulse innocente le 10/08 — le carre noir venait de W_Propulsion,
+	// confondu par dump moteur pendant les esquives de l'IA.)
 	if (UNiagaraSystem* Visuel = LoadObject<UNiagaraSystem>(nullptr,
 		(FX.Element == EAWGElement::Wind)
 			? TEXT("/Game/AWG/VFX/NS_AWG_W_Pulse.NS_AWG_W_Pulse")
 			: TEXT("/Game/AWG/VFX/NS_AWG_MW_Water_Projectile.NS_AWG_MW_Water_Projectile")))
 	{
+		// Attache a la RACINE (echelle 1), PAS au MeshComp : celui-ci est
+		// re-echelonne (Target/Longest, jusqu'a x5-9) et PULSE chaque frame —
+		// le Niagara attache heritait de cette echelle et ses sprites
+		// devenaient des cartes geantes sombres entre les combattants
+		// (LE carre noir des combos, confonde le 10/08).
 		if (UNiagaraComponent* NC = UNiagaraFunctionLibrary::SpawnSystemAttached(
-			Visuel, MeshComp, NAME_None, FVector::ZeroVector,
+			Visuel, Collision, NAME_None, FVector::ZeroVector,
 			FRotator::ZeroRotator, EAttachLocation::SnapToTarget, true))
 		{
 			NC->SetCastShadow(false);
+			NC->SetWorldScale3D(FVector(1.f));
 		}
 	}
 

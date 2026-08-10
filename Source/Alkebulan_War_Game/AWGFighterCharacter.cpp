@@ -1046,12 +1046,12 @@ void AAWGFighterCharacter::DoBlockPressed()
 	if (FX && Def && Chakra >= Def->MaxChakra * 0.6f)
 	{
 		const bool bEau = (FX->GetElement() == EAWGElement::Water);
-		// Garde vent : W_Whirlwind (vortex enveloppant), PAS W_Dome — son fond
-		// fume est autore sombre dans le pack et rend un grand carre noir a
-		// l'ecran (mesure sur capture le 09/08). Meme regle que MW_Hit/SD_Flash.
+		// Garde vent : W_Dome retabli — son carre noir etait la sphere
+		// "Refraction_Swirl", neutralisee dans la copie le 10/08 (meme
+		// correction que Wind_Slash, deja validee).
 		if (UNiagaraSystem* Mur = LoadObject<UNiagaraSystem>(nullptr, bEau
 			? TEXT("/Game/AWG/VFX/NS_AWG_MW_Vertical_Wave.NS_AWG_MW_Vertical_Wave")
-			: TEXT("/Game/AWG/VFX/NS_AWG_W_Whirlwind.NS_AWG_W_Whirlwind")))
+			: TEXT("/Game/AWG/VFX/NS_AWG_W_Dome.NS_AWG_W_Dome")))
 		{
 			const FVector Devant = GetActorLocation()
 				+ GetActorForwardVector() * 160.f - FVector(0, 0, 80.f);
@@ -1255,12 +1255,11 @@ void AAWGFighterCharacter::UpdateAttack(float DeltaTime)
 					&& Opponent && !Opponent->IsDead())
 				{
 					const bool bEau = (FX->GetElement() == EAWGElement::Water);
-					// MW_Water_Prison ECARTEE : son dome vitreux est autore sur
-					// un fond noir dans le pack (grand carre noir mesure en
-					// capture, copie vierge, 09/08). La grande eclaboussure du
-					// meme pack porte l'enfermement d'eau sans aucun fond.
+					// Prison RETABLIE sur MW_Water_Prison : la cellule isolee
+					// (awg.GrilleFX 7, 10/08) la montre PROPRE — le carre noir
+					// venait de MW_Water_Projectile, pas d'elle.
 					if (UNiagaraSystem* Prison = LoadObject<UNiagaraSystem>(nullptr, bEau
-						? TEXT("/Game/AWG/VFX/NS_AWG_MW_Water_Splash.NS_AWG_MW_Water_Splash")
+						? TEXT("/Game/AWG/VFX/NS_AWG_MW_Water_Prison.NS_AWG_MW_Water_Prison")
 						: TEXT("/Game/AWG/VFX/NS_AWG_W_Whirlwind.NS_AWG_W_Whirlwind")))
 					{
 						if (UNiagaraComponent* NC = UNiagaraFunctionLibrary::SpawnSystemAtLocation(
@@ -1659,6 +1658,7 @@ namespace AWGTest
 				// recule, chaque colonne s'ecarte — tout est photographiable.
 				FVector Base(0.f, -600.f, 30.f);
 				FVector Devant = FVector::ForwardVector, Droite = FVector::RightVector;
+				bool bPlace = false;
 				for (TActorIterator<AAWGFighterCharacter> ItF(Monde); ItF; ++ItF)
 				{
 					if (Cast<APlayerController>((*ItF)->GetController()))
@@ -1667,17 +1667,41 @@ namespace AWGTest
 						Droite = FVector::CrossProduct(FVector::UpVector, Devant);
 						Base = (*ItF)->GetActorLocation() + Devant * 620.f
 							- FVector(0, 0, 60.f);
+						bPlace = true;
 						break;
 					}
 				}
+				// Sans combattant (ecran de selection) : devant la CAMERA active.
+				// C'est le seul contexte SANS AUCUN FX de combat — l'isolation
+				// d'une cellule y est incontaminable.
+				if (!bPlace)
+				{
+					if (APlayerController* PCA = Monde->GetFirstPlayerController())
+					{
+						if (PCA->PlayerCameraManager)
+						{
+							const FVector CamLoc = PCA->PlayerCameraManager->GetCameraLocation();
+							FVector CamDir = PCA->PlayerCameraManager->GetCameraRotation().Vector();
+							CamDir.Z = 0.f; CamDir.Normalize();
+							Devant = CamDir;
+							Droite = FVector::CrossProduct(FVector::UpVector, Devant);
+							Base = CamLoc + Devant * 700.f - FVector(0, 0, 120.f);
+						}
+					}
+				}
+				// awg.GrilleFX <index> : UNE seule cellule, plein cadre — pour
+				// confondre un systeme precis sans le bruit des 27 autres.
+				const int32 Seul = Args.Num() > 0 ? FCString::Atoi(*Args[0]) : -1;
 				for (int32 i = 0; i < N; ++i)
 				{
+					if (Seul >= 0 && i != Seul) { continue; }
 					const FString Chemin = FString::Printf(
 						TEXT("/Game/AWG/VFX/%s.%s"), Noms[i], Noms[i]);
 					UNiagaraSystem* Sys = LoadObject<UNiagaraSystem>(nullptr, *Chemin);
-					const FVector Pos = Base
-						+ Droite * (((i % ParLigne) - 3) * 240.f)
-						+ Devant * ((i / ParLigne) * 300.f);
+					const FVector Pos = (Seul >= 0)
+						? Base + Droite * 0.f
+						: Base + Droite * (((i % ParLigne) - 3) * 240.f)
+							+ Devant * ((i / ParLigne) * 300.f);
 					UE_LOG(LogAWG, Warning, TEXT("GRILLE %2d (%s) : (%.0f, %.0f) %s"),
 						i, Noms[i], Pos.X, Pos.Y, Sys ? TEXT("ok") : TEXT("ABSENT"));
 					if (Sys)
@@ -1779,6 +1803,23 @@ namespace AWGTest
 						W->Health < V ? TEXT("OK — BUG C CORRIGE")
 									  : TEXT("ECHEC — TOUJOURS INVULNERABLE APRES C"));
 				}), 2.0f, false);
+			}));
+
+	// Fige les combattants (plus d'attaques ni d'esquives IA) : l'arene
+	// eclairee devient un banc d'essai propre pour isoler un FX.
+	static FAutoConsoleCommandWithWorldAndArgs CmdStatues(
+		TEXT("awg.Statues"),
+		TEXT("awg.Statues [0|1] : gele/degele toutes les actions des combattants"),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(
+			[](const TArray<FString>& Args, UWorld* Monde)
+			{
+				const bool bGel = Args.Num() == 0 || FCString::Atoi(*Args[0]) != 0;
+				PourChaqueCombattant(Monde, -1, [bGel](AAWGFighterCharacter* F)
+				{
+					F->SetActionsEnabled(!bGel);
+					F->GetCharacterMovement()->StopMovementImmediately();
+				});
+				UE_LOG(LogAWG, Warning, TEXT("STATUES %s"), bGel ? TEXT("ON") : TEXT("OFF"));
 			}));
 
 	static FAutoConsoleCommandWithWorldAndArgs CmdDash(

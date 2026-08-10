@@ -1130,10 +1130,13 @@ void UAWGFXComponent::UpdateTrail(float DeltaTime)
 
 void UAWGFXComponent::OnPowerStarted(float Duration, bool bUltimate)
 {
-	// TORNADE : le combo de pouvoir du vent s'ouvre sur une tornade du pack.
+	// VORTEX : le combo de pouvoir du vent s'ouvre sur le tourbillon du pack.
+	// W_Tornado ECARTE — confondu en isolation propre, arene eclairee figee
+	// (awg.Statues + awg.GrilleFX 16, 10/08 : 26 % de pixels noirs, fumee
+	// autoree sombre). W_Whirlwind, mesure propre (1 %), porte l'ouverture.
 	if (FX.Element == EAWGElement::Wind)
 	{
-		if (UNiagaraSystem* To = AWGNiagara::MagicWind(TEXT("Tornado")))
+		if (UNiagaraSystem* To = AWGNiagara::MagicWind(TEXT("Whirlwind")))
 		{
 			AWGFX::Ephemere(AWGFX::NoShadow(UNiagaraFunctionLibrary::SpawnSystemAtLocation(
 				GetWorld(), To,
@@ -1336,6 +1339,9 @@ void UAWGFXComponent::OnDashStarted(float Duration)
 	else
 	{
 		PlayFX(TEXT("whoosh_vent"), 0.55f, 1.25f);
+		// W_Propulsion retabli : sa sphere "Refraction" (quad noir mesure par
+		// dump moteur le 10/08) est neutralisee dans la copie — meme correction
+		// que le sprite Refraction de Wind_Slash, deja validee par Chris.
 		if (UNiagaraSystem* Pr = AWGNiagara::MagicWind(TEXT("Propulsion")))
 		{
 			AWGFX::Ephemere(AWGFX::NoShadow(UNiagaraFunctionLibrary::SpawnSystemAtLocation(
@@ -1385,7 +1391,8 @@ void UAWGFXComponent::OnHitLanded(const FVector& WorldLocation)
 	};
 	// L'impact montre L'ELEMENT d'abord (eau = MAGIC WATER, vent = Wind VFX),
 	// souligne par l'onde SPELLDROP comme dans la version validee de 17h47.
-	// (Seul le SD_Flash reste ecarte : son fond fume = le grand carre noir.)
+	// (SD_Shockwave innocente le 10/08 : sa cellule isolee etait contaminee
+	// par le W_Propulsion des esquives de l'IA, confondu ensuite par dump.)
 	Jouer(TEXT("/Game/AWG/VFX/NS_AWG_SD_Shockwave.NS_AWG_SD_Shockwave"), 1.0f, 1.0f);
 	if (bWater)
 	{
@@ -1397,10 +1404,9 @@ void UAWGFXComponent::OnHitLanded(const FVector& WorldLocation)
 	}
 	else
 	{
-		// W_Radial ECARTE des impacts : ses debris rocheux rendent en cailloux
-		// noirs flottants (mesure sur captures, copie vierge, 09/08 — le cvar
-		// awg.SansVent existait deja pour ce suspect). W_Pulse porte l'element,
-		// legerement grossi pour garder la presence du vent.
+		// W_Pulse innocente (le carre venait de W_Propulsion, confondu par
+		// dump moteur). W_Radial reste ecarte : son emetteur de roches seme
+		// des cailloux noirs — meme famille que celui de W_Propulsion.
 		Jouer(TEXT("/Game/AWG/VFX/NS_AWG_W_Pulse.NS_AWG_W_Pulse"), 1.2f, 1.15f);
 	}
 }
@@ -1418,7 +1424,11 @@ void UAWGFXComponent::SetHealAura(bool bOn)
 	}
 	if (bOn && FX.Element == EAWGElement::Water)
 	{
-		if (UNiagaraSystem* Buff = AWGNiagara::MagicWater(TEXT("Buff")))
+		// MW_Buff ECARTE — confondu en isolation propre, arene eclairee figee
+		// (awg.Statues + awg.GrilleFX 13, 10/08 : 37 % de pixels noirs). Sa
+		// sphere d'aura est autoree sur fond noir. Les anneaux d'eau du meme
+		// pack portent le soin.
+		if (UNiagaraSystem* Buff = AWGNiagara::MagicWater(TEXT("CircularWaves")))
 		{
 			AWGFX::Ephemere(AWGFX::NoShadow(UNiagaraFunctionLibrary::SpawnSystemAttached(
 				Buff, this, NAME_None, FVector::ZeroVector, FRotator::ZeroRotator,

@@ -75,6 +75,9 @@ private:
 	/** Nappe d'eau qui submerge l'arene pendant le Leviathan Supreme. */
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> Submersion = nullptr;
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> SubmersionMID = nullptr;
+	/** Sol de l'arene fige au lancement : la nappe ne suit JAMAIS un
+	 *  combattant projete en l'air (sinon elle engloutit la camera). */
+	float SolAncreZ = 0.f;
 
 	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Segments;
 	UPROPERTY() TArray<TObjectPtr<UMaterialInstanceDynamic>> SegmentMIDs;

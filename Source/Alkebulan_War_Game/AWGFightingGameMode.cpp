@@ -334,6 +334,19 @@ void AAWGFightingGameMode::Tick(float DeltaTime)
 				Announcement.Empty();
 			}
 		}
+		// -Endurance : banc d'essai infini — chrono gele et vie restauree,
+		// le combat ne se termine jamais (mesures/captures longues).
+		{
+			static const bool bEndurance =
+				FParse::Param(FCommandLine::Get(), TEXT("Endurance"));
+			if (bEndurance)
+			{
+				RoundTimeRemaining = 99.f;
+				if (Fighter1 && Fighter1->Health < 30.f) { Fighter1->Health = 100.f; }
+				if (Fighter2 && Fighter2->Health < 30.f) { Fighter2->Health = 100.f; }
+				break;
+			}
+		}
 		RoundTimeRemaining -= DeltaTime;
 		if (RoundTimeRemaining <= 0.f)
 		{

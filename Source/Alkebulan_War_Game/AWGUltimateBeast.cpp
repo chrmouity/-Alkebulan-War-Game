@@ -165,6 +165,13 @@ void AAWGUltimateBeast::InitBeast(AAWGFighterCharacter* InCaster, AAWGFighterCha
 		{
 			Shell->SetMaterial(i, SM);
 		}
+		// REGLE DE CHRIS : creatures 100 % Niagara. Body et Shell ne sont que
+		// des PORTEURS d'animation/trajectoire — leur mesh energie translucide
+		// rendait LE grand carre teal a fond noir suivi pendant tout l'ultime
+		// (confonde par test dirige awg.Pouvoir 0, 10/08). On les masque sans
+		// propager : le dragon Niagara attache reste seul visible.
+		Body->SetVisibility(false, false);
+		Shell->SetVisibility(false, false);
 	}
 	Glow->SetLightColor(FX.Color);
 
@@ -182,6 +189,7 @@ void AAWGUltimateBeast::InitBeast(AAWGFighterCharacter* InCaster, AAWGFighterCha
 			Submersion->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 			Submersion->SetCastShadow(false);
 			const FVector PosLanceur = Caster ? Caster->GetActorLocation() : FVector::ZeroVector;
+			SolAncreZ = PosLanceur.Z - 92.f;
 			Submersion->SetWorldLocation(FVector(0.f, 0.f, PosLanceur.Z - 190.f));
 			Submersion->SetWorldScale3D(FVector(80.f, 80.f, 1.f));
 			UMaterialInterface* MBase = LoadObject<UMaterialInterface>(nullptr,
@@ -201,7 +209,9 @@ void AAWGUltimateBeast::InitBeast(AAWGFighterCharacter* InCaster, AAWGFighterCha
 				SubmersionMID->SetScalarParameterValue(TEXT("Opacity"), 0.55f);
 				SubmersionMID->SetScalarParameterValue(TEXT("FlowSpeed"), 2.2f);
 				SubmersionMID->SetScalarParameterValue(TEXT("Foam"), 1.6f);
-				SubmersionMID->SetScalarParameterValue(TEXT("EmissiveNits"), 5200.f);
+				// 5200 etait un reliquat de l'ancienne exposition EV 15.8 : la
+				// passe /14 l'avait manque. Echelle calibree EV 12 : ~500-1000.
+				SubmersionMID->SetScalarParameterValue(TEXT("EmissiveNits"), 620.f);
 				Submersion->SetMaterial(0, SubmersionMID);
 			}
 		}
@@ -210,9 +220,12 @@ void AAWGUltimateBeast::InitBeast(AAWGFighterCharacter* InCaster, AAWGFighterCha
 	// MAGIC WATER : le dragon d'eau du pack EST le corps du Leviathan.
 	// Il suit la meme trajectoire que la tete sculptee.
 	{
+		// W_Tornado ECARTE de la bete d'ultime — confondu en isolation propre
+		// (awg.Statues + awg.GrilleFX 16, 10/08 : 26 % de noir, fumee autoree
+		// sombre). W_Whirlwind, mesure propre, incarne la tempete volante.
 		if (UNiagaraSystem* Dragon = LoadObject<UNiagaraSystem>(nullptr, bWater
 			? TEXT("/Game/AWG/VFX/NS_AWG_MW_Water_Dragon.NS_AWG_MW_Water_Dragon")
-			: TEXT("/Game/AWG/VFX/NS_AWG_W_Tornado.NS_AWG_W_Tornado")))
+			: TEXT("/Game/AWG/VFX/NS_AWG_W_Whirlwind.NS_AWG_W_Whirlwind")))
 		{
 			DragonFX = UNiagaraFunctionLibrary::SpawnSystemAttached(
 				Dragon, BodyStatic, NAME_None, FVector::ZeroVector,
@@ -599,9 +612,12 @@ void AAWGUltimateBeast::Tick(float DeltaTime)
 	MettreAJourEchine(DeltaTime, Opacity);
 
 	// Submersion : l'eau envahit l'arene pendant la charge, se retire ensuite.
+	// ANCREE AU SOL fige au lancement — suivre le Z vivant du lanceur faisait
+	// MONTER la nappe avec lui quand il etait projete : la camera passait sous
+	// l'eau et l'ecran devenait un grand rectangle sombre (mesure, 10/08).
 	if (Submersion && Caster)
 	{
-		const float SolZ = Caster->GetActorLocation().Z - 92.f;
+		const float SolZ = SolAncreZ;
 		float Niveau;
 		if (Phase == EAWGBeastPhase::Dissipation)
 		{
