@@ -134,6 +134,13 @@ void AAWGFighterCharacter::InitFighter(UAWGFighterDef* InDef)
 			*GetName(), *Def->RobeCloth->GetName());
 	}
 
+	// Aura corporelle permanente (magma de BurnPanthera) : overlay du pack
+	// MAGIC WATER a parametres volcaniques — la voie officielle du pack.
+	if (Def->AuraOverlay)
+	{
+		GetMesh()->SetOverlayMaterial(Def->AuraOverlay);
+	}
+
 	GetCharacterMovement()->MaxWalkSpeed = Def->RunSpeed;
 
 	// Frame data lives in the editor, not in code: designers tune every timing
@@ -214,10 +221,25 @@ void AAWGFighterCharacter::PlayAnim(UAnimSequenceBase* Anim, bool bLoop, float R
 		if (Anim->GetSkeleton() && SM->GetSkeleton()
 			&& Anim->GetSkeleton() != SM->GetSkeleton())
 		{
-			UE_LOG(LogAWG, Error, TEXT("%s: anim '%s' sur squelette %s mais mesh %s -> refusee"),
-				*GetName(), *Anim->GetName(), *Anim->GetSkeleton()->GetName(),
-				*SM->GetSkeleton()->GetName());
-			return;
+			// Squelettes declares COMPATIBLES (BurnPanthera partage la
+			// hierarchie de Meyo) : le clip est legitime, on le laisse passer.
+			bool bCompatible = false;
+			for (const TSoftObjectPtr<USkeleton>& Compat :
+				SM->GetSkeleton()->GetCompatibleSkeletons())
+			{
+				if (Compat.Get() == Anim->GetSkeleton())
+				{
+					bCompatible = true;
+					break;
+				}
+			}
+			if (!bCompatible)
+			{
+				UE_LOG(LogAWG, Error, TEXT("%s: anim '%s' sur squelette %s mais mesh %s -> refusee"),
+					*GetName(), *Anim->GetName(), *Anim->GetSkeleton()->GetName(),
+					*SM->GetSkeleton()->GetName());
+				return;
+			}
 		}
 	}
 	// An additive clip played on a single-node instance evaluates as garbage

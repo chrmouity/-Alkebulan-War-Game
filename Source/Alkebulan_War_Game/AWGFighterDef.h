@@ -187,6 +187,11 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Fighter")
 	TObjectPtr<class UChaosClothAsset> RobeCloth = nullptr;
 
+	/** Overlay corporel permanent (aura magma de BurnPanthera : instance
+	 *  derivee de MI_WaterOverlay_Aura_Magic du pack MAGIC WATER). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Fighter")
+	TObjectPtr<class UMaterialInterface> AuraOverlay = nullptr;
+
 	/** Uniform scale applied to the mesh component. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Fighter")
 	float MeshScale = 1.f;
