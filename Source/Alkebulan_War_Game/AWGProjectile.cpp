@@ -126,7 +126,8 @@ void AAWGProjectile::BeginPlay()
 	// 10/08 : le carre noir venait de l'onde SPELLDROP des coups simultanes.)
 	// (W_Pulse innocente le 10/08 — le carre noir venait de W_Propulsion,
 	// confondu par dump moteur pendant les esquives de l'IA.)
-	if (UNiagaraSystem* Visuel = LoadObject<UNiagaraSystem>(nullptr,
+	if (UNiagaraSystem* Visuel = UAWGFXComponent::FXCoupe(4) ? nullptr
+		: LoadObject<UNiagaraSystem>(nullptr,
 		(FX.Element == EAWGElement::Wind)
 			? TEXT("/Game/AWG/VFX/NS_AWG_W_Pulse.NS_AWG_W_Pulse")
 			: TEXT("/Game/AWG/VFX/NS_AWG_MW_Water_Projectile.NS_AWG_MW_Water_Projectile")))

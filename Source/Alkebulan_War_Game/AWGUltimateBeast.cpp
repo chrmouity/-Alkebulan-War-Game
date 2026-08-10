@@ -175,9 +175,13 @@ void AAWGUltimateBeast::InitBeast(AAWGFighterCharacter* InCaster, AAWGFighterCha
 	}
 	Glow->SetLightColor(FX.Color);
 
+	// Sol de l'arene fige au lancement : reference commune de la nappe ET du
+	// plancher de la camera d'ultime (eau comme vent).
+	SolAncreZ = (Caster ? Caster->GetActorLocation().Z : GetActorLocation().Z) - 92.f;
+
 	// L'ARENE SE SUBMERGE : une nappe d'eau monte du sol pendant l'ultime
 	// aquatique et se retire a la dissipation.
-	if (bWater)
+	if (bWater && !UAWGFXComponent::FXCoupe(6))
 	{
 		if (UStaticMesh* Plan = LoadObject<UStaticMesh>(nullptr,
 			TEXT("/Engine/BasicShapes/Plane.Plane")))
@@ -223,7 +227,8 @@ void AAWGUltimateBeast::InitBeast(AAWGFighterCharacter* InCaster, AAWGFighterCha
 		// W_Tornado ECARTE de la bete d'ultime — confondu en isolation propre
 		// (awg.Statues + awg.GrilleFX 16, 10/08 : 26 % de noir, fumee autoree
 		// sombre). W_Whirlwind, mesure propre, incarne la tempete volante.
-		if (UNiagaraSystem* Dragon = LoadObject<UNiagaraSystem>(nullptr, bWater
+		if (UNiagaraSystem* Dragon = UAWGFXComponent::FXCoupe(5) ? nullptr
+			: LoadObject<UNiagaraSystem>(nullptr, bWater
 			? TEXT("/Game/AWG/VFX/NS_AWG_MW_Water_Dragon.NS_AWG_MW_Water_Dragon")
 			: TEXT("/Game/AWG/VFX/NS_AWG_W_Whirlwind.NS_AWG_W_Whirlwind")))
 		{
@@ -243,7 +248,7 @@ void AAWGUltimateBeast::InitBeast(AAWGFighterCharacter* InCaster, AAWGFighterCha
 		}
 	}
 
-	if (bWater)
+	if (bWater && !UAWGFXComponent::FXCoupe(6))
 	{
 		// PLUIE TORRENTIELLE : pendant toute la scene du Leviathan Supreme,
 		// le ciel se dechire au-dessus du champ de bataille.
@@ -265,7 +270,7 @@ void AAWGUltimateBeast::InitBeast(AAWGFighterCharacter* InCaster, AAWGFighterCha
 
 	// SPELLDROP : le cercle d'invocation s'ouvre sous le lanceur — le rituel
 	// qui annonce l'ultime, lisible comme dans les references Storm.
-	if (Caster)
+	if (Caster && !UAWGFXComponent::FXCoupe(7))
 	{
 		if (UNiagaraSystem* Cercle = LoadObject<UNiagaraSystem>(nullptr,
 			TEXT("/Game/AWG/VFX/NS_AWG_SD_Invocation.NS_AWG_SD_Invocation")))
@@ -303,7 +308,7 @@ void AAWGUltimateBeast::BeginPlay()
 
 void AAWGUltimateBeast::ConstruireEchine()
 {
-	if (bWater)
+	if (bWater || UAWGFXComponent::FXCoupe(5))
 	{
 		return;   // le dragon Niagara du pack porte le corps : pas de spheres
 	}
@@ -719,6 +724,22 @@ void AAWGUltimateBeast::UpdateCamera(float DeltaTime)
 	}
 	}
 
+	// LA CAMERA NE PASSE JAMAIS SOUS LE SOL : pendant la naissance/acceleration
+	// la bete voyage SOUS le sable — la suivre plongeait l'ecran dans le vide
+	// noir sous le decor (LE grand rectangle noir des ultimes, confondu par
+	// capture le 10/08 : mer vue de dessous + dalle en silhouette).
+	// ... et bien AU-DESSUS de la ligne de submersion (+42) : la raser en
+	// incidence rasante remplissait l'ecran de sa face sombre (mesure).
+	CamPos.Z = FMath::Max(CamPos.Z, SolAncreZ + 280.f);
+	// ... ni dans les dunes : l'arene jouable fait ~1700 u de rayon.
+	{
+		FVector2D XY(CamPos.X, CamPos.Y);
+		if (XY.Size() > 1500.f)
+		{
+			XY *= 1500.f / XY.Size();
+			CamPos.X = XY.X; CamPos.Y = XY.Y;
+		}
+	}
 	Cam->SetWorldLocation(FMath::VInterpTo(Cam->GetComponentLocation(), CamPos, DeltaTime, 7.f));
 	Cam->SetWorldRotation(FMath::RInterpTo(Cam->GetComponentRotation(),
 		(LookAt - Cam->GetComponentLocation()).Rotation(), DeltaTime, 8.f));
@@ -776,7 +797,8 @@ void AAWGUltimateBeast::DoImpact()
 		C->OnHitLanded(At);
 		C->SpawnClashBurst(At, FLinearColor::White);
 		C->PlayFX(TEXT("impact_coup"), 1.f, 0.8f);
-		if (UNiagaraSystem* Vague = LoadObject<UNiagaraSystem>(nullptr, bWater
+		if (UNiagaraSystem* Vague = UAWGFXComponent::FXCoupe(7) ? nullptr
+			: LoadObject<UNiagaraSystem>(nullptr, bWater
 			? TEXT("/Game/AWG/VFX/NS_AWG_MW_Giant_Wave.NS_AWG_MW_Giant_Wave")
 			: TEXT("/Game/AWG/VFX/NS_AWG_W_Explosion.NS_AWG_W_Explosion")))
 		{

@@ -1013,7 +1013,7 @@ void UAWGFXComponent::OnAttackStarted(float Duration, bool bHeavy)
 
 	// MAGIC WATER : chaque frappe de Meyo tranche avec une lame d'eau du pack,
 	// et les coups lourds declenchent la grande entaille.
-	if (FX.Element == EAWGElement::Water)
+	if (FX.Element == EAWGElement::Water && !FXCoupe(12))
 	{
 		if (UNiagaraSystem* Lame = AWGNiagara::MagicWater(
 				bHeavy ? TEXT("Slash_Large") : TEXT("SwordTrail")))
@@ -1027,7 +1027,7 @@ void UAWGFXComponent::OnAttackStarted(float Duration, bool bHeavy)
 	}
 
 	// Wind fighters cut the air with the pack's pro slash system.
-	if (FX.Element == EAWGElement::Wind && bHeavy)
+	if (FX.Element == EAWGElement::Wind && bHeavy && !FXCoupe(12))
 	{
 		if (UNiagaraSystem* Ra = AWGNiagara::MagicWind(TEXT("Radial")))
 		{
@@ -1130,13 +1130,19 @@ void UAWGFXComponent::UpdateTrail(float DeltaTime)
 
 void UAWGFXComponent::OnPowerStarted(float Duration, bool bUltimate)
 {
-	// VORTEX : le combo de pouvoir du vent s'ouvre sur le tourbillon du pack.
-	// W_Tornado ECARTE — confondu en isolation propre, arene eclairee figee
-	// (awg.Statues + awg.GrilleFX 16, 10/08 : 26 % de pixels noirs, fumee
-	// autoree sombre). W_Whirlwind, mesure propre (1 %), porte l'ouverture.
+	if (FXCoupe(2))
+	{
+		CoilRemaining = Duration;
+		CoilDuration = FMath::Max(0.2f, Duration);
+		return;
+	}
+	// TORNADE : le combo de pouvoir du vent s'ouvre sur la tornade du pack.
+	// (Restauree le 10/08 : son noir venait des sprites de POUSSIERE du pack
+	// UE 4.25 — MI_Wind_Dust rend noir suie en 5.7. Corrige a la racine dans
+	// la copie : poussieres/roches re-parentees sur l'additif AWG.)
 	if (FX.Element == EAWGElement::Wind)
 	{
-		if (UNiagaraSystem* To = AWGNiagara::MagicWind(TEXT("Whirlwind")))
+		if (UNiagaraSystem* To = AWGNiagara::MagicWind(TEXT("Tornado")))
 		{
 			AWGFX::Ephemere(AWGFX::NoShadow(UNiagaraFunctionLibrary::SpawnSystemAtLocation(
 				GetWorld(), To,
@@ -1342,7 +1348,7 @@ void UAWGFXComponent::OnDashStarted(float Duration)
 		// W_Propulsion retabli : sa sphere "Refraction" (quad noir mesure par
 		// dump moteur le 10/08) est neutralisee dans la copie — meme correction
 		// que le sprite Refraction de Wind_Slash, deja validee par Chris.
-		if (UNiagaraSystem* Pr = AWGNiagara::MagicWind(TEXT("Propulsion")))
+		if (UNiagaraSystem* Pr = FXCoupe(3) ? nullptr : AWGNiagara::MagicWind(TEXT("Propulsion")))
 		{
 			AWGFX::Ephemere(AWGFX::NoShadow(UNiagaraFunctionLibrary::SpawnSystemAtLocation(
 				GetWorld(), Pr, GetComponentLocation() - FVector(0, 0, 70.f),
@@ -1362,6 +1368,18 @@ void UAWGFXComponent::OnDashStarted(float Duration)
 		SpawnMote(Base + Dir * 45.f, FVector(0.22f, 0.05f, 0.05f), FVector(0.5f, 0.005f, 0.005f),
 			0.3f, FX.Color, Dir * 260.f);
 	}
+}
+
+// Masque de bits diagnostic : chaque bit coupe un GROUPE de spawns de FX
+// pour isoler le sprite noir intermittent au banc -Endurance. 0 en jeu normal.
+static int32 GCoupeFX = 0;
+static FAutoConsoleVariableRef CVarCoupeFX(
+	TEXT("awg.CoupeFX"), GCoupeFX,
+	TEXT("Masque diagnostic : coupe des groupes de FX (voir AWGFXComponent.h)"));
+
+bool UAWGFXComponent::FXCoupe(int32 Bit)
+{
+	return (GCoupeFX & (1 << Bit)) != 0;
 }
 
 void UAWGFXComponent::OnHitLanded(const FVector& WorldLocation)
@@ -1393,7 +1411,14 @@ void UAWGFXComponent::OnHitLanded(const FVector& WorldLocation)
 	// souligne par l'onde SPELLDROP comme dans la version validee de 17h47.
 	// (SD_Shockwave innocente le 10/08 : sa cellule isolee etait contaminee
 	// par le W_Propulsion des esquives de l'IA, confondu ensuite par dump.)
-	Jouer(TEXT("/Game/AWG/VFX/NS_AWG_SD_Shockwave.NS_AWG_SD_Shockwave"), 1.0f, 1.0f);
+	if (!FXCoupe(1))
+	{
+		Jouer(TEXT("/Game/AWG/VFX/NS_AWG_SD_Shockwave.NS_AWG_SD_Shockwave"), 1.0f, 1.0f);
+	}
+	if (FXCoupe(0))
+	{
+		return;
+	}
 	if (bWater)
 	{
 		// MW_Hit ecarte : son fond de flipbook est NOIR dans le pack lui-meme
@@ -1405,15 +1430,17 @@ void UAWGFXComponent::OnHitLanded(const FVector& WorldLocation)
 	else
 	{
 		// W_Pulse innocente (le carre venait de W_Propulsion, confondu par
-		// dump moteur). W_Radial reste ecarte : son emetteur de roches seme
-		// des cailloux noirs — meme famille que celui de W_Propulsion.
-		Jouer(TEXT("/Game/AWG/VFX/NS_AWG_W_Pulse.NS_AWG_W_Pulse"), 1.2f, 1.15f);
+		// Composition de la version validee 17h47 : W_Pulse + W_Radial.
+		// (Radial restaure le 10/08 : ses roches/poussieres noires sont
+		// corrigees a la racine — M_AWG_FumeeVent, textures du pack, gain EV 12.)
+		Jouer(TEXT("/Game/AWG/VFX/NS_AWG_W_Pulse.NS_AWG_W_Pulse"), 1.2f, 1.0f);
+		Jouer(TEXT("/Game/AWG/VFX/NS_AWG_W_Radial.NS_AWG_W_Radial"), 1.3f, 0.9f);
 	}
 }
 
 void UAWGFXComponent::SetHealAura(bool bOn)
 {
-	if (bOn && FX.Element == EAWGElement::Wind)
+	if (bOn && !FXCoupe(10) && FX.Element == EAWGElement::Wind)
 	{
 		if (UNiagaraSystem* Up = AWGNiagara::MagicWind(TEXT("WindUpdraft")))
 		{
@@ -1422,13 +1449,11 @@ void UAWGFXComponent::SetHealAura(bool bOn)
 				EAttachLocation::SnapToTarget, true)), 3.5f);
 		}
 	}
-	if (bOn && FX.Element == EAWGElement::Water)
+	if (bOn && !FXCoupe(10) && FX.Element == EAWGElement::Water)
 	{
-		// MW_Buff ECARTE — confondu en isolation propre, arene eclairee figee
-		// (awg.Statues + awg.GrilleFX 13, 10/08 : 37 % de pixels noirs). Sa
-		// sphere d'aura est autoree sur fond noir. Les anneaux d'eau du meme
-		// pack portent le soin.
-		if (UNiagaraSystem* Buff = AWGNiagara::MagicWater(TEXT("CircularWaves")))
+		// MW_Buff RETABLI a la demande de Chris (10/08) : l'eau de Meyo etait
+		// saine manette en main — le noir venait du pack VENT (autore UE 4.25).
+		if (UNiagaraSystem* Buff = AWGNiagara::MagicWater(TEXT("Buff")))
 		{
 			AWGFX::Ephemere(AWGFX::NoShadow(UNiagaraFunctionLibrary::SpawnSystemAttached(
 				Buff, this, NAME_None, FVector::ZeroVector, FRotator::ZeroRotator,
@@ -1501,6 +1526,23 @@ void UAWGFXComponent::SpawnClashBurst(const FVector& WorldLocation, const FLinea
 
 void UAWGFXComponent::SetMaxPowerAura(bool bOn)
 {
+	// bit 13 : coupe TOUT le chemin aura de pleine jauge, y compris le
+	// tourbillon deja attache (le cvar SansTourbillon ne detruisait pas un
+	// composant existant — test invalide, corrige ici).
+	if (FXCoupe(13))
+	{
+		if (AuraWindComp)
+		{
+			AuraWindComp->DestroyComponent();
+			AuraWindComp = nullptr;
+		}
+		if (USceneComponent* A = ApparitionVisual())
+		{
+			A->SetVisibility(false, true);
+		}
+		bAuraOn = bOn;
+		return;
+	}
 	if (bAuraOn == bOn)
 	{
 		return;
@@ -1558,7 +1600,7 @@ void UAWGFXComponent::UpdateSillageEau(float DeltaTime)
 	}
 	SillageAccum += DeltaTime;
 	// une eclaboussure par appui : cadence calee sur la foulee du jog
-	if (SillageAccum >= 0.30f)
+	if (SillageAccum >= 0.30f && !FXCoupe(11))
 	{
 		SillageAccum = 0.f;
 		if (UNiagaraSystem* Pas = AWGNiagara::MagicWater(TEXT("Water_Splash_Small")))

@@ -325,7 +325,8 @@ void AAWGFighterCharacter::Tick(float DeltaTime)
 			GetCharacterMovement()->Velocity =
 				DashDirection * (Def ? Def->RunSpeed : 620.f) * 4.4f;
 			// l'eau du pack suit TOUT le glissement de Meyo
-			if (FX && FX->GetElement() == EAWGElement::Water)
+			if (FX && FX->GetElement() == EAWGElement::Water
+				&& !UAWGFXComponent::FXCoupe(3))
 			{
 				OrbitEauAccum += DeltaTime;
 				if (OrbitEauAccum >= 0.07f)
@@ -454,8 +455,23 @@ void AAWGFighterCharacter::UpdateDuelCamera(float DeltaTime)
 		LookAt = GetActorLocation() + FVector(0, 0, 90.f);
 	}
 
-	const FVector NewLoc = FMath::VInterpTo(Camera->GetComponentLocation(),
+	// PLANCHER ET ENCEINTE : la camera ne passe jamais sous le sable (la
+	// prediction de vitesse d'un combattant projete l'y entrainait) ni dans
+	// les dunes (elles sont a faces simples : de l'interieur, l'ecran montre
+	// le vide noir sous le decor — LE rectangle noir intermittent, confondu
+	// par capture le 10/08).
+	CamTarget.Z = FMath::Max(CamTarget.Z, 120.f);
+	{
+		FVector2D XY(CamTarget.X, CamTarget.Y);
+		if (XY.Size() > 1500.f)
+		{
+			XY *= 1500.f / XY.Size();
+			CamTarget.X = XY.X; CamTarget.Y = XY.Y;
+		}
+	}
+	FVector NewLoc = FMath::VInterpTo(Camera->GetComponentLocation(),
 		CamTarget, DeltaTime, 6.5f);
+	NewLoc.Z = FMath::Max(NewLoc.Z, 120.f);
 	const FRotator NewRot = FMath::RInterpTo(Camera->GetComponentRotation(),
 		(LookAt - NewLoc).Rotation(), DeltaTime, 7.5f);
 	Camera->SetWorldLocationAndRotation(NewLoc, NewRot);
@@ -593,7 +609,7 @@ void AAWGFighterCharacter::DoDodge(const FVector2D& Axis)
 	GetCharacterMovement()->Velocity = DashDirection * Def->RunSpeed * 4.4f;
 	if (FX)
 	{
-		if (bEau)
+		if (bEau && !UAWGFXComponent::FXCoupe(3))
 		{
 			if (UNiagaraSystem* Effet = LoadObject<UNiagaraSystem>(nullptr,
 				TEXT("/Game/AWG/VFX/NS_AWG_MW_Water_Splash_Small.NS_AWG_MW_Water_Splash_Small")))
@@ -1049,7 +1065,8 @@ void AAWGFighterCharacter::DoBlockPressed()
 		// Garde vent : W_Dome retabli — son carre noir etait la sphere
 		// "Refraction_Swirl", neutralisee dans la copie le 10/08 (meme
 		// correction que Wind_Slash, deja validee).
-		if (UNiagaraSystem* Mur = LoadObject<UNiagaraSystem>(nullptr, bEau
+		if (UNiagaraSystem* Mur = UAWGFXComponent::FXCoupe(8) ? nullptr
+			: LoadObject<UNiagaraSystem>(nullptr, bEau
 			? TEXT("/Game/AWG/VFX/NS_AWG_MW_Vertical_Wave.NS_AWG_MW_Vertical_Wave")
 			: TEXT("/Game/AWG/VFX/NS_AWG_W_Dome.NS_AWG_W_Dome")))
 		{
@@ -1258,7 +1275,8 @@ void AAWGFighterCharacter::UpdateAttack(float DeltaTime)
 					// Prison RETABLIE sur MW_Water_Prison : la cellule isolee
 					// (awg.GrilleFX 7, 10/08) la montre PROPRE — le carre noir
 					// venait de MW_Water_Projectile, pas d'elle.
-					if (UNiagaraSystem* Prison = LoadObject<UNiagaraSystem>(nullptr, bEau
+					if (UNiagaraSystem* Prison = UAWGFXComponent::FXCoupe(9) ? nullptr
+						: LoadObject<UNiagaraSystem>(nullptr, bEau
 						? TEXT("/Game/AWG/VFX/NS_AWG_MW_Water_Prison.NS_AWG_MW_Water_Prison")
 						: TEXT("/Game/AWG/VFX/NS_AWG_W_Whirlwind.NS_AWG_W_Whirlwind")))
 					{

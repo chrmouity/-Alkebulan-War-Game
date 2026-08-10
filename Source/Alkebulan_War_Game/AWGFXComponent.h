@@ -125,6 +125,12 @@ public:
 	/** Borne la duree de vie d'une instance Niagara (helper public). */
 	static class UNiagaraComponent* Ephemere(class UNiagaraComponent* C, float Secondes);
 
+	/** DIAGNOSTIC (awg.CoupeFX, masque de bits) : vrai si ce groupe de FX est
+	 *  coupe pour la mesure. 0=impacts elementaires 1=SD_Shockwave 2=ouverture
+	 *  combo L 3=esquive C 4=projectile 5=dragon ultime 6=pluie ultime
+	 *  7=invocation+vague ultime 8=garde 9=prison 10=soin 11=sillage course. */
+	static bool FXCoupe(int32 Bit);
+
 	/** Shared with projectiles so every effect uses the same energy look. */
 	static UMaterialInterface* LoadEnergyMaterial();
 
