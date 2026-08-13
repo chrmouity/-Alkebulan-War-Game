@@ -227,10 +227,14 @@ void AAWGUltimateBeast::InitBeast(AAWGFighterCharacter* InCaster, AAWGFighterCha
 		// W_Tornado ECARTE de la bete d'ultime — confondu en isolation propre
 		// (awg.Statues + awg.GrilleFX 16, 10/08 : 26 % de noir, fumee autoree
 		// sombre). W_Whirlwind, mesure propre, incarne la tempete volante.
+		// LAVE : la bete de BurnPanthera EST la tornade volcanique FIRE AND LAVA.
+		const bool bLave = (FX.Element == EAWGElement::Lava);
 		if (UNiagaraSystem* Dragon = UAWGFXComponent::FXCoupe(5) ? nullptr
-			: LoadObject<UNiagaraSystem>(nullptr, bWater
+			: LoadObject<UNiagaraSystem>(nullptr, bLave
+			? TEXT("/Game/AWG/VFX/NS_AWG_FL_Tornado_Lava.NS_AWG_FL_Tornado_Lava")
+			: (bWater
 			? TEXT("/Game/AWG/VFX/NS_AWG_MW_Water_Dragon.NS_AWG_MW_Water_Dragon")
-			: TEXT("/Game/AWG/VFX/NS_AWG_W_Whirlwind.NS_AWG_W_Whirlwind")))
+			: TEXT("/Game/AWG/VFX/NS_AWG_W_Whirlwind.NS_AWG_W_Whirlwind"))))
 		{
 			DragonFX = UNiagaraFunctionLibrary::SpawnSystemAttached(
 				Dragon, BodyStatic, NAME_None, FVector::ZeroVector,
@@ -248,12 +252,14 @@ void AAWGUltimateBeast::InitBeast(AAWGFighterCharacter* InCaster, AAWGFighterCha
 		}
 	}
 
-	if (bWater && !UAWGFXComponent::FXCoupe(6))
+	if ((bWater || FX.Element == EAWGElement::Lava) && !UAWGFXComponent::FXCoupe(6))
 	{
-		// PLUIE TORRENTIELLE : pendant toute la scene du Leviathan Supreme,
-		// le ciel se dechire au-dessus du champ de bataille.
+		// PLUIE TORRENTIELLE (eau) ou BOMBARDEMENT VOLCANIQUE (lave) :
+		// pendant toute la scene, le ciel se dechire au-dessus du champ.
 		if (UNiagaraSystem* Pluie = LoadObject<UNiagaraSystem>(nullptr,
-			TEXT("/Game/AWG/VFX/NS_AWG_MW_Projectile_Shower.NS_AWG_MW_Projectile_Shower")))
+			(FX.Element == EAWGElement::Lava)
+			? TEXT("/Game/AWG/VFX/NS_AWG_FL_AOE_VolcanicBombardment.NS_AWG_FL_AOE_VolcanicBombardment")
+			: TEXT("/Game/AWG/VFX/NS_AWG_MW_Projectile_Shower.NS_AWG_MW_Projectile_Shower")))
 		{
 			const FVector Centre = (Caster && Target)
 				? (Caster->GetActorLocation() + Target->GetActorLocation()) * 0.5f
@@ -797,10 +803,14 @@ void AAWGUltimateBeast::DoImpact()
 		C->OnHitLanded(At);
 		C->SpawnClashBurst(At, FLinearColor::White);
 		C->PlayFX(TEXT("impact_coup"), 1.f, 0.8f);
+		// Impact d'ultime LAVE : la vague volcanique lineaire FIRE AND LAVA.
 		if (UNiagaraSystem* Vague = UAWGFXComponent::FXCoupe(7) ? nullptr
-			: LoadObject<UNiagaraSystem>(nullptr, bWater
+			: LoadObject<UNiagaraSystem>(nullptr,
+			(FX.Element == EAWGElement::Lava)
+			? TEXT("/Game/AWG/VFX/NS_AWG_FL_AOE_LinearVolcanicWave.NS_AWG_FL_AOE_LinearVolcanicWave")
+			: (bWater
 			? TEXT("/Game/AWG/VFX/NS_AWG_MW_Giant_Wave.NS_AWG_MW_Giant_Wave")
-			: TEXT("/Game/AWG/VFX/NS_AWG_W_Explosion.NS_AWG_W_Explosion")))
+			: TEXT("/Game/AWG/VFX/NS_AWG_W_Explosion.NS_AWG_W_Explosion"))))
 		{
 				if (UNiagaraComponent* NC = UNiagaraFunctionLibrary::SpawnSystemAtLocation(
 					GetWorld(), Vague, At, (Target && Caster)

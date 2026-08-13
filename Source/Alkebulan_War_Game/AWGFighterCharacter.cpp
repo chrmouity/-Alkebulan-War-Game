@@ -617,6 +617,7 @@ void AAWGFighterCharacter::DoDodge(const FVector2D& Axis)
 	//   - Panthere : la duplication (clones de vitesse) jalonne l'arc.
 	//   - Meyo : l'eau MAGIC WATER eclabousse le depart et l'enveloppe.
 	const bool bEau = (FX && FX->GetElement() == EAWGElement::Water);
+	const bool bLave = (FX && FX->GetElement() == EAWGElement::Lava);
 	OrbitSign = (FMath::Abs(Axis.X) > 0.15f) ? FMath::Sign(Axis.X) : 1.f;
 	bDodgeOrbit = true;
 	DashRemaining = 0.28f;
@@ -644,11 +645,30 @@ void AAWGFighterCharacter::DoDodge(const FVector2D& Axis)
 				}
 			}
 		}
+		// LAVE (BurnPanthera, x2.2) : trainee de feu FIRE AND LAVA sur l'arc.
+		if (bLave && !UAWGFXComponent::FXCoupe(3))
+		{
+			if (UNiagaraSystem* Feu = LoadObject<UNiagaraSystem>(nullptr,
+				TEXT("/Game/AWG/VFX/NS_AWG_FL_Fire_SwordTrail.NS_AWG_FL_Fire_SwordTrail")))
+			{
+				if (UNiagaraComponent* NC = UNiagaraFunctionLibrary::SpawnSystemAttached(
+					Feu, GetMesh(), NAME_None, FVector::ZeroVector,
+					FRotator::ZeroRotator, EAttachLocation::SnapToTarget, true))
+				{
+					NC->SetCastShadow(false);
+					UAWGFXComponent::Ephemere(NC, 0.6f);
+				}
+			}
+		}
 		if (bEau)
 		{
 			// FURTIF : pas de fracas — un murmure d'eau, et le splash du pack
 			// deja pose au depart accompagne le glissement.
 			FX->PlayFX(TEXT("splash_eau"), 0.18f, 1.35f);
+		}
+		else if (bLave)
+		{
+			FX->PlayFX(TEXT("impact_coup"), 0.25f, 0.8f);
 		}
 		else
 		{
@@ -1084,13 +1104,17 @@ void AAWGFighterCharacter::DoBlockPressed()
 	if (FX && Def && Chakra >= Def->MaxChakra * 0.6f)
 	{
 		const bool bEau = (FX->GetElement() == EAWGElement::Water);
+		const bool bLave = (FX->GetElement() == EAWGElement::Lava);
 		// Garde vent : W_Dome retabli — son carre noir etait la sphere
 		// "Refraction_Swirl", neutralisee dans la copie le 10/08 (meme
 		// correction que Wind_Slash, deja validee).
+		// Garde LAVE : pointes volcaniques FIRE AND LAVA en ligne devant elle.
 		if (UNiagaraSystem* Mur = UAWGFXComponent::FXCoupe(8) ? nullptr
-			: LoadObject<UNiagaraSystem>(nullptr, bEau
+			: LoadObject<UNiagaraSystem>(nullptr, bLave
+			? TEXT("/Game/AWG/VFX/NS_AWG_FL_AOE_LinearVolcanicSpikes.NS_AWG_FL_AOE_LinearVolcanicSpikes")
+			: (bEau
 			? TEXT("/Game/AWG/VFX/NS_AWG_MW_Vertical_Wave.NS_AWG_MW_Vertical_Wave")
-			: TEXT("/Game/AWG/VFX/NS_AWG_W_Dome.NS_AWG_W_Dome")))
+			: TEXT("/Game/AWG/VFX/NS_AWG_W_Dome.NS_AWG_W_Dome"))))
 		{
 			const FVector Devant = GetActorLocation()
 				+ GetActorForwardVector() * 160.f - FVector(0, 0, 80.f);
@@ -1294,13 +1318,17 @@ void AAWGFighterCharacter::UpdateAttack(float DeltaTime)
 					&& Opponent && !Opponent->IsDead())
 				{
 					const bool bEau = (FX->GetElement() == EAWGElement::Water);
+					const bool bLave = (FX->GetElement() == EAWGElement::Lava);
 					// Prison RETABLIE sur MW_Water_Prison : la cellule isolee
 					// (awg.GrilleFX 7, 10/08) la montre PROPRE — le carre noir
 					// venait de MW_Water_Projectile, pas d'elle.
+					// Prison LAVE : cage de pointes volcaniques FIRE AND LAVA.
 					if (UNiagaraSystem* Prison = UAWGFXComponent::FXCoupe(9) ? nullptr
-						: LoadObject<UNiagaraSystem>(nullptr, bEau
+						: LoadObject<UNiagaraSystem>(nullptr, bLave
+						? TEXT("/Game/AWG/VFX/NS_AWG_FL_Impact_VolcanicSpikes.NS_AWG_FL_Impact_VolcanicSpikes")
+						: (bEau
 						? TEXT("/Game/AWG/VFX/NS_AWG_MW_Water_Prison.NS_AWG_MW_Water_Prison")
-						: TEXT("/Game/AWG/VFX/NS_AWG_W_Whirlwind.NS_AWG_W_Whirlwind")))
+						: TEXT("/Game/AWG/VFX/NS_AWG_W_Whirlwind.NS_AWG_W_Whirlwind"))))
 					{
 						if (UNiagaraComponent* NC = UNiagaraFunctionLibrary::SpawnSystemAtLocation(
 							GetWorld(), Prison, Opponent->GetActorLocation()))

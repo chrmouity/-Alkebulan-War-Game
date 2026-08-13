@@ -17,7 +17,11 @@ enum class EAWGElement : uint8
 	/** Meyo — fluid, clinging, coils into a sea-dragon, splashes on impact. */
 	Water,
 	/** Panthere Nebuleuse — fast, streaking, leaves speed clones, roars. */
-	Wind
+	Wind,
+	/** BurnPanthera — lave/magma/feu volcanique. Ses pouvoirs viennent
+	 *  EXCLUSIVEMENT du pack FIRE AND LAVA (copies NS_AWG_FL_*) et des
+	 *  materiaux Lava/Magma — jamais de MAGIC WATER (regle de Chris). */
+	Lava
 };
 
 /**

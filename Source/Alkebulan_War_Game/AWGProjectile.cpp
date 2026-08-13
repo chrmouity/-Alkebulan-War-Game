@@ -126,11 +126,14 @@ void AAWGProjectile::BeginPlay()
 	// 10/08 : le carre noir venait de l'onde SPELLDROP des coups simultanes.)
 	// (W_Pulse innocente le 10/08 — le carre noir venait de W_Propulsion,
 	// confondu par dump moteur pendant les esquives de l'IA.)
+	// LAVE (BurnPanthera) : la vraie boule de magma du pack FIRE AND LAVA.
 	if (UNiagaraSystem* Visuel = UAWGFXComponent::FXCoupe(4) ? nullptr
 		: LoadObject<UNiagaraSystem>(nullptr,
-		(FX.Element == EAWGElement::Wind)
+		(FX.Element == EAWGElement::Lava)
+			? TEXT("/Game/AWG/VFX/NS_AWG_FL_Projectile_Ball.NS_AWG_FL_Projectile_Ball")
+			: ((FX.Element == EAWGElement::Wind)
 			? TEXT("/Game/AWG/VFX/NS_AWG_W_Pulse.NS_AWG_W_Pulse")
-			: TEXT("/Game/AWG/VFX/NS_AWG_MW_Water_Projectile.NS_AWG_MW_Water_Projectile")))
+			: TEXT("/Game/AWG/VFX/NS_AWG_MW_Water_Projectile.NS_AWG_MW_Water_Projectile"))))
 	{
 		// Attache a la RACINE (echelle 1), PAS au MeshComp : celui-ci est
 		// re-echelonne (Target/Longest, jusqu'a x5-9) et PULSE chaque frame —

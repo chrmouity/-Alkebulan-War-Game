@@ -56,6 +56,14 @@ namespace AWGNiagara
 			TEXT("/Game/AWG/VFX/NS_AWG_MW_%s.NS_AWG_MW_%s"), Nom, Nom));
 	}
 
+	static UNiagaraSystem* FireLava(const TCHAR* Nom)
+	{
+		// Systemes du pack FIRE AND LAVA, dupliques dans /Game/AWG/VFX.
+		// Pouvoirs de BurnPanthera EXCLUSIVEMENT (jamais MAGIC WATER pour elle).
+		return Load(*FString::Printf(
+			TEXT("/Game/AWG/VFX/NS_AWG_FL_%s.NS_AWG_FL_%s"), Nom, Nom));
+	}
+
 	static UNiagaraSystem* FluidSplash()
 	{
 		// Vraie simulation FLIP 2D (Niagara Fluids) : ecoulement, pression,
@@ -1136,6 +1144,22 @@ void UAWGFXComponent::OnPowerStarted(float Duration, bool bUltimate)
 		CoilDuration = FMath::Max(0.2f, Duration);
 		return;
 	}
+	// TORNADE DE LAVE : le combo de pouvoir de BurnPanthera s'ouvre sur la
+	// vraie tornade volcanique du pack FIRE AND LAVA.
+	if (FX.Element == EAWGElement::Lava)
+	{
+		if (UNiagaraSystem* To = AWGNiagara::FireLava(TEXT("Tornado_Lava")))
+		{
+			AWGFX::Ephemere(AWGFX::NoShadow(UNiagaraFunctionLibrary::SpawnSystemAtLocation(
+				GetWorld(), To,
+				GetOwner()->GetActorLocation() - FVector(0, 0, 82.f))),
+				Duration + 0.8f);
+		}
+		CoilRemaining = Duration;
+		CoilDuration = FMath::Max(0.2f, Duration);
+		return;
+	}
+
 	// TORNADE : le combo de pouvoir du vent s'ouvre sur la tornade du pack.
 	// (Restauree le 10/08 : son noir venait des sprites de POUSSIERE du pack
 	// UE 4.25 — MI_Wind_Dust rend noir suie en 5.7. Corrige a la racine dans
@@ -1419,6 +1443,12 @@ void UAWGFXComponent::OnHitLanded(const FVector& WorldLocation)
 	{
 		return;
 	}
+	// LAVE (BurnPanthera) : impact volcanique du pack FIRE AND LAVA.
+	if (FX.Element == EAWGElement::Lava)
+	{
+		Jouer(TEXT("/Game/AWG/VFX/NS_AWG_FL_Hit.NS_AWG_FL_Hit"), 1.4f, 1.0f);
+		return;
+	}
 	if (bWater)
 	{
 		// MW_Hit ecarte : son fond de flipbook est NOIR dans le pack lui-meme
@@ -1440,6 +1470,16 @@ void UAWGFXComponent::OnHitLanded(const FVector& WorldLocation)
 
 void UAWGFXComponent::SetHealAura(bool bOn)
 {
+	// SOIN DE BRAISE (BurnPanthera) : le buff du pack FIRE AND LAVA.
+	if (bOn && !FXCoupe(10) && FX.Element == EAWGElement::Lava)
+	{
+		if (UNiagaraSystem* Buff = AWGNiagara::FireLava(TEXT("Buff")))
+		{
+			AWGFX::Ephemere(AWGFX::NoShadow(UNiagaraFunctionLibrary::SpawnSystemAttached(
+				Buff, this, NAME_None, FVector::ZeroVector, FRotator::ZeroRotator,
+				EAttachLocation::SnapToTarget, true)), 3.5f);
+		}
+	}
 	if (bOn && !FXCoupe(10) && FX.Element == EAWGElement::Wind)
 	{
 		if (UNiagaraSystem* Up = AWGNiagara::MagicWind(TEXT("WindUpdraft")))
