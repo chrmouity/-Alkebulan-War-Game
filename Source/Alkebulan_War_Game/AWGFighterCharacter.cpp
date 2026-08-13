@@ -345,7 +345,7 @@ void AAWGFighterCharacter::Tick(float DeltaTime)
 			DashDirection = FVector::CrossProduct(FVector::UpVector, VersEnnemi)
 				* OrbitSign;
 			GetCharacterMovement()->Velocity =
-				DashDirection * (Def ? Def->RunSpeed : 620.f) * 4.4f;
+				DashDirection * (Def ? Def->RunSpeed * Def->DodgeSpeedMult : 620.f * 4.4f);
 			// l'eau du pack suit TOUT le glissement de Meyo
 			if (FX && FX->GetElement() == EAWGElement::Water
 				&& !UAWGFXComponent::FXCoupe(3))
@@ -621,14 +621,14 @@ void AAWGFighterCharacter::DoDodge(const FVector2D& Axis)
 	bDodgeOrbit = true;
 	DashRemaining = 0.28f;
 	IFramesRemaining = 0.34f;
-	GetCharacterMovement()->MaxWalkSpeed = Def->RunSpeed * 4.4f;
+	GetCharacterMovement()->MaxWalkSpeed = Def->RunSpeed * Def->DodgeSpeedMult;
 	if (Opponent)
 	{
 		const FVector VersEnnemi =
 			(Opponent->GetActorLocation() - GetActorLocation()).GetSafeNormal2D();
 		DashDirection = FVector::CrossProduct(FVector::UpVector, VersEnnemi) * OrbitSign;
 	}
-	GetCharacterMovement()->Velocity = DashDirection * Def->RunSpeed * 4.4f;
+	GetCharacterMovement()->Velocity = DashDirection * Def->RunSpeed * Def->DodgeSpeedMult;
 	if (FX)
 	{
 		if (bEau && !UAWGFXComponent::FXCoupe(3))

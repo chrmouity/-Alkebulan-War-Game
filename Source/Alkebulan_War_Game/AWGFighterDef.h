@@ -217,6 +217,12 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Fighter")
 	float RunSpeed = 620.f;
 
+	/** Multiplicateur de vitesse de la teleportation courte (touche C).
+	 *  4.4 = comportement VERROUILLE de Meyo et Panthere (ne pas changer) ;
+	 *  BurnPanthera = 2.2 (moitie de Panthere, demande de Chris). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Stats")
+	float DodgeSpeedMult = 4.4f;
+
 	// --- Locomotion anims ---
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Anims")
 	TObjectPtr<UAnimSequenceBase> IdleAnim = nullptr;
