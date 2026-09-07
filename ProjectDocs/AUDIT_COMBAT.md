@@ -131,3 +131,108 @@ onze clips ; `BondAvant` peut ouvrir la chaîne de pouvoir par une entrée
 bondissante au lieu de répéter `FrappeMagma1`.
 
 Ensuite seulement : un vrai clip d'aura, un dash propre, une garde propre.
+
+---
+
+# SUITE — 7 septembre 2026 : ce qui a été fait après l'audit
+
+## 1. Les chaînes de BurnPanthera sont différenciées
+
+Son `power_combo` rejouait **exactement** les quatre animations de son
+`combo_chain`. Il a désormais une **forme** différente :
+
+| Touche | Chaîne | Gestes |
+|---|---|---|
+| **J** | `combo_chain` | chasse → fouetté → retourné → descendant *(ses quatre coups de pied)* |
+| **L** | `power_combo` | **bond** → balayage → fouetté → descendant *(elle entre en bondissant, rase le sol, puis fend)* |
+| **Y** | `fatal_combo` | direct → crochet → balayage → uppercut *(ses poings)* |
+
+Le nouveau clip félin `BondAvant` ouvre la chaîne chargée : c'est ce qui la
+distingue immédiatement à l'œil.
+
+**Limite honnête** : neuf clips de combat pour douze créneaux, donc **trois
+gestes restent partagés entre chaînes** (`FrappeMagma2` et `EruptionFinale`
+entre J et L, `Balayage` entre L et Y). La forme d'ensemble diffère, mais
+une différenciation complète demande quatre clips écrits pour la chaîne
+chargée. Ce n'est pas fait.
+
+Sauvegarde de la fiche avant modification :
+`Saved/Audit/DA_Fighter_BurnPanthera.avant_chaines.uasset`.
+
+## 2. Animation Blueprint — pourquoi, et où ça bloque
+
+### Le problème que ça résout
+
+Le jeu joue ses animations en **nœud simple** (`PlayAnimation`), donc **sans
+aucun fondu**. Trois conséquences que nous subissons depuis le début :
+
+- la dernière image d'un coup doit être **exactement** la première du
+  suivant — tout le système de poses de liaison `L0..L4` / `P1..P3` n'existe
+  que pour ça, et il a coûté des heures ;
+- aucun mélange entre repos et course : ça claque ;
+- la vitesse de course est simulée en trichant sur la cadence de lecture.
+
+La directive demande explicitement d'éliminer le snapping, le popping et le
+retour brutal au repos. Un graphe d'animation le fait **structurellement**.
+
+### Ce que Python peut, et ne peut pas
+
+Vérifié, pas supposé :
+
+| | |
+|---|---|
+| `AnimBlueprintFactory` | **présent** → l'asset est créé |
+| `add_member_variable` | **présent** → les variables sont posées |
+| `compile_blueprint` | **présent** → il compile |
+| `EdGraphPin` | **ABSENT** |
+| fonction d'ajout de nœud | **AUCUNE** |
+
+**Le graphe ne peut donc pas être câblé par script.** Même mur que pour les
+émetteurs Niagara.
+
+### Ce qui est prêt
+
+`/Game/Fighters/BurnPanthera/Anim/ABP_BurnPanthera`, lié à son squelette,
+compilé, avec les cinq variables que le graphe consommera :
+
+| Variable | Type | Rôle |
+|---|---|---|
+| `Vitesse` | float | vitesse au sol, pilote la course |
+| `VersAvant` | float | négatif = elle recule |
+| `EnLAir` | bool | saut et chute |
+| `EnGarde` | bool | garde tenue |
+| `Etat` | int32 | `EAWGFighterState`, pour la machine à états |
+
+Le C++ écrira ces variables ; le graphe ne fera que les lire. **Toute la
+logique de combat reste en C++**, aucune ne part dans le Blueprint.
+
+**Rien n'est branché sur le jeu.** Tant que le graphe est vide, le combattant
+joue ses animations comme avant : aucune régression possible.
+
+### Ce que Chris doit faire à la main, précisément
+
+1. Ouvrir `/Game/Fighters/BurnPanthera/Anim/ABP_BurnPanthera` (double-clic).
+2. Dans l'**AnimGraph**, clic droit → **State Machine** → la nommer
+   `Locomotion`, puis la relier à **Output Pose**.
+3. Double-clic sur `Locomotion`. Créer quatre états en les reliant à
+   **Entry** : `Repos`, `Course`, `Saut`, `Combat`.
+4. Dans chaque état, glisser l'animation correspondante depuis le navigateur
+   (`BPANIM_Repos`, `BPANIM_Course_UnitesV4`, `BPANIM_Saut_UnitesV4`) et la
+   relier à la sortie de l'état.
+5. Sur chaque flèche de transition, mettre la condition :
+   `Repos → Course` quand `Vitesse > 10` ; `Course → Repos` quand
+   `Vitesse <= 10` ; vers `Saut` quand `EnLAir` ; `Combat` quand
+   `Etat` vaut l'état d'attaque.
+6. Régler la **durée de fondu** de chaque transition à **0,15 s** — c'est
+   ce réglage qui supprime le snapping.
+7. Dans l'état `Combat`, poser un nœud **Slot** nommé `DefaultSlot` : c'est
+   par lui que les attaques seront jouées en montage.
+8. Compiler et enregistrer.
+
+**Comment je vérifierai que ça a marché** : je relis l'asset en headless et
+je contrôle que le graphe contient une machine à états avec ses quatre
+états et un nœud Slot, puis je bascule le C++ sur le mode Blueprint derrière
+un interrupteur et on compare en jeu, avant/après, sur le même banc.
+
+**Tant que cette étape n'est pas faite, je ne bascule rien** : basculer sur
+un graphe vide donnerait un personnage en T-pose.
