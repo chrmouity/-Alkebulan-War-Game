@@ -72,3 +72,26 @@ de l'éditeur, qui n'existera pas en jeu :
 | # | Modification | FPS moyen | 5 % bas | ms moyen | GPU ms | Différence visuelle | Retenu |
 |---|---|---|---|---|---|---|---|
 | 00 | Référence | 20,3 | 12,3 | 49,2 | 65,2 | — | — |
+| 01 | **Textures virtuelles désactivées** (`r.VirtualTextures=False`) | **29,6** | **23,0** | **33,8** | **32,8** | aucune | **oui** |
+
+### Essai 01 — les textures virtuelles
+
+`RenderThread/VirtualTextureSystem_Update` coûtait **14,1 ms** alors que le
+projet ne contient **aucun Runtime Virtual Texture** et qu'aucun volume RVT
+n'existe dans la carte : le système tournait à vide.
+
+| | Avant | Après | Gain |
+|---|---|---|---|
+| FPS moyen | 20,3 | **29,6** | +46 % |
+| 5 % bas | 12,3 | **23,0** | +87 % |
+| ms moyen | 49,2 | **33,8** | −15,4 ms |
+| pire 5 % | 81,6 | **43,5** | −38,1 ms |
+| GPU moyen | 65,2 | **32,8** | −32,4 ms |
+
+Capture comparée : aucune différence visible (sable, mer, personnages
+identiques). **Retenu.** Le gain sur les pires images (−38 ms) est le plus
+précieux : c'est lui qui donne la stabilité que Chris demande.
+
+**Protocole confirmé** : après tout changement de configuration, la première
+passe est polluée par la recompilation des shaders (17,6 FPS mesurés, puis
+29,6 à chaud sur la même configuration). **Toujours mesurer la deuxième.**
