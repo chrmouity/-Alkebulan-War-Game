@@ -11,6 +11,7 @@
 #include "GameFramework/SpringArmComponent.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Animation/AnimSequenceBase.h"
+#include "Animation/AnimNotifies/AnimNotifyState.h"
 #include "Kismet/GameplayStatics.h"
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraComponent.h"
@@ -1220,7 +1221,20 @@ void AAWGFighterCharacter::StartAttack(const FAWGAttack& Attack, int32 InComboIn
 	if (FX)
 	{
 		const bool bPower = (InChain == EAWGChain::Power) || (InComboIndex < 0);
-		FX->OnAttackStarted(AttackDuration, bPower || Attack.Damage >= 10.f);
+		// Un coup dont l'animation porte sa propre trainee de membre n'a plus
+		// besoin de la lame de lave posee devant le combattant : sinon les deux
+		// se superposent. Les impacts restent pilotes par UpdateAttack /
+		// OnHitLanded, on ne touche pas au contact.
+		// Attack.Anim peut etre nul (attaque sans clip) : PlayAnim l'accepte,
+		// ce test doit l'accepter aussi.
+		const bool bAuthoredLavaFX = Attack.Anim
+			&& Attack.Anim->Notifies.ContainsByPredicate(
+				[](const FAnimNotifyEvent& Event)
+				{
+					return Event.NotifyStateClass
+						&& Event.NotifyStateClass->GetName().StartsWith(TEXT("AWG_Magma_"));
+				});
+		FX->OnAttackStarted(AttackDuration, bPower || Attack.Damage >= 10.f, bAuthoredLavaFX);
 		if (bPower)
 		{
 			const bool bUltimate = Attack.ChakraCost >= 45.f || Attack.Damage >= 20.f

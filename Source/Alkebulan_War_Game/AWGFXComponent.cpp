@@ -993,7 +993,7 @@ void UAWGFXComponent::PlayFX(const TCHAR* Name, float Volume, float Pitch)
 	}
 }
 
-void UAWGFXComponent::OnAttackStarted(float Duration, bool bHeavy)
+void UAWGFXComponent::OnAttackStarted(float Duration, bool bHeavy, bool bAuthoredLavaFX)
 {
 	// La maitresse de l'eau s'enveloppe de son element quand elle frappe.
 	if (FX.Element == EAWGElement::Water)
@@ -1021,7 +1021,7 @@ void UAWGFXComponent::OnAttackStarted(float Duration, bool bHeavy)
 
 	// LAVE : chaque frappe de BurnPanthera tranche avec une lame de feu du
 	// pack FIRE AND LAVA ; les coups lourds ouvrent la grande entaille.
-	if (FX.Element == EAWGElement::Lava && !FXCoupe(12))
+	if (FX.Element == EAWGElement::Lava && !bAuthoredLavaFX && !FXCoupe(12))
 	{
 		if (UNiagaraSystem* Lame = AWGNiagara::FireLava(
 				bHeavy ? TEXT("Fire_Slash_Large") : TEXT("Fire_SwordTrail")))

@@ -79,7 +79,7 @@ public:
 	// ---- events driven by AAWGFighterCharacter ----
 
 	/** Melee string started: energy clings to the striking limbs. */
-	void OnAttackStarted(float Duration, bool bHeavy);
+	void OnAttackStarted(float Duration, bool bHeavy, bool bAuthoredLavaFX = false);
 	void OnAttackEnded();
 
 	/** Power started: water coils into a sea-dragon, wind gathers. */
