@@ -159,3 +159,5 @@ Test autonome lancé en 1280×720 à résolution interne existante, -AutoDuel -E
 
 ## Dernier checkpoint — lecture prioritaire
 Rapport consolidé et prompt à jour : ProjectDocs/REPRISE_ASTRA_MESH_LAVE.md. Vérification persistante : 38 renderers directs, zéro écriture, zéro erreur du script. Branchement technique validé; rendu et performance encore non validés. Seconde mesure 46,0 FPS / bas 5 % 36,5, inférieure à la référence Opus; comparaison A/B à faire. Nouveaux FBX BondAvant et EsquiveFeline issus du Blender concurrent, hors commit Astra. Voir ce rapport pour toutes les limites et les prochaines actions exactes.
+
+Commit technique de cette reprise : **a8fca8d** — VFX: brancher les materiaux des volumes solides de lave. Base précédente : aaadd41. Reprendre après a8fca8d; le rendu et la performance restent à valider selon le rapport consolidé.
