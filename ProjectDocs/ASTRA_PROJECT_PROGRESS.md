@@ -362,3 +362,78 @@ Faire valider la passe anti-noir par Chris en jeu. Puis, selon sa réponse :
 soit l'étendre à Meyo et Panthère, soit reprendre la lisibilité de la
 trainée de membre en observant le système isolé et bien cadré pour confirmer
 l'offset des particules.
+
+
+## CHECKPOINT 06 — Rendu : la configuration ne correspondait pas au matériel (commit e91387d)
+
+### Le fait qui change tout
+
+```
+Found D3D12 adapter 0: Intel(R) Iris(R) Xe Graphics ... atomic64 unsupported
+Adapter only supports up to Feature Level 'SM5', requested Feature Level 'SM6'
+RHI D3D12 with Feature Level SM6 is not supported, falling back to D3D11 / SM5
+```
+
+Le projet demandait **tout le stack SM6** — Lumen, Virtual Shadow Maps,
+Nanite, ray tracing, path tracing — et retombait silencieusement en
+**D3D11 / SM5**. Ces fonctionnalités n'ont donc **jamais été rendues**.
+Elles ne coûtaient que des permutations de shaders, de la mémoire et du
+temps de build.
+
+**La cause est matérielle, pas un réglage** : SM6 exige les atomiques 64
+bits, que ce pilote Iris Xe ne déclare pas.
+
+### L'anti-aliasing était purement absent
+
+`r.AntiAliasingMethod=0` — aucun. C'est ce qui donnait les bords crénelés de
+toutes les captures depuis le début. Passé en **FXAA (1)** :
+
+- **TSR** est hors budget à 29 FPS mesurés ;
+- **TAA** laisse des traînées fantômes sur des combattants très rapides, ce
+  que la mission interdit explicitement (§24, §25).
+
+### Mesure avant / après (chaîne fatale réelle, shaders chauds)
+
+| | Moyen | Médian | 5 % bas |
+|---|---|---|---|
+| Avant | 29,1 | 31,8 | 20,7 |
+| Après | 29,7 | 32,3 | 20,9 |
+
+Performance identique, image anti-aliasée, stack mort retiré. **Le vrai gain
+est la lisibilité** : Meyo était une silhouette noire, elle est maintenant
+clairement bleue ; BurnPanthera est plus nette.
+
+L'exposition **EV 12 n'est pas touchée** (vérifié : aucune ligne d'exposition
+dans le diff).
+
+### Réglages modifiés
+
+| Réglage | Avant | Après | Pourquoi |
+|---|---|---|---|
+| `r.AntiAliasingMethod` | 0 | 1 (FXAA) | il n'y avait aucun anti-aliasing |
+| `r.DynamicGlobalIlluminationMethod` | 1 (Lumen) | 0 | Lumen ne peut pas tourner en SM5 |
+| `r.ReflectionMethod` | 1 (Lumen) | 2 (SSR) | idem, et SSR rend Meyo lisible |
+| `r.Shadow.Virtual.Enable` | 1 | 0 | les VSM exigent SM6 |
+| `r.Nanite.ProjectEnabled` | True | False | Nanite exige SM6 |
+| `r.RayTracing` / `r.PathTracing` | True | False | indisponibles ici |
+| `r.Lumen.HardwareRayTracing` | True | False | idem |
+| `r.GenerateMeshDistanceFields` | True | False | plus aucun consommateur |
+
+### Ce qui reste ouvert, et qui n'est pas de mon ressort
+
+Intel a ajouté le support des **atomiques 64 bits** dans des pilotes Iris Xe
+plus récents. **Une mise à jour du pilote graphique de Chris rendrait SM6
+disponible**, et donc Lumen, Nanite et les Virtual Shadow Maps réellement
+utilisables. À condition de vérifier qu'ils tiennent le budget image sur ce
+GPU — ce qui reste à mesurer, et n'a rien d'acquis sur un circuit intégré.
+
+Si le pilote est mis à jour, la marche à suivre est de rétablir les huit
+réglages ci-dessus un par un **en mesurant à chaque fois**, jamais tous
+ensemble.
+
+### UNTESTED
+
+- 29 FPS reste très en dessous des 60 attendus pour un jeu de combat. Aucune
+  passe d'optimisation n'a encore été faite ; la mesure inclut le surcoût de
+  l'éditeur, donc le chiffre en jeu autonome est probablement meilleur —
+  **à mesurer, pas à supposer**.
