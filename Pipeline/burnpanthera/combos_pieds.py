@@ -180,7 +180,27 @@ def finale():
     ]
 
 
-COMBOS = [("FrappeMagma1", frappe1(), [8]), ("FrappeMagma2", frappe2(), [9]),
+def repos():
+    """Garde au repos qui RESPIRE : le buste se souleve, les appuis vivent.
+    Deux secondes en boucle, amplitude volontairement faible."""
+    def souffle(k):
+        # k dans [-1, 1] : inspiration a +1, expiration a -1
+        garde(1.0)
+        tourner("Spine02", "X", -2.4 * k)
+        tourner("Spine01", "X", -1.8 * k)
+        tourner("Spine", "X", -1.2 * k)
+        tourner("neck", "X", 1.0 * k)
+        tourner("Head", "X", 0.8 * k)
+        tourner("LeftArm", "Y", 2.0 * k)
+        tourner("RightArm", "Y", -2.0 * k)
+        tourner("LeftUpLeg", "X", -1.2 * k)
+        tourner("RightUpLeg", "X", 1.2 * k)
+    return [(0, lambda: souffle(-1.0)), (15, lambda: souffle(0.4)),
+            (30, lambda: souffle(1.0)), (45, lambda: souffle(0.2)),
+            (59, lambda: souffle(-1.0))]
+
+
+COMBOS = [("Repos", repos(), [30]), ("FrappeMagma1", frappe1(), [8]), ("FrappeMagma2", frappe2(), [9]),
           ("FrappeMagma3", frappe3(), [10]), ("EruptionFinale", finale(), [9, 14])]
 
 
