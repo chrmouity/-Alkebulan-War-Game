@@ -153,3 +153,35 @@ reste à 40,9 : elle est tirée vers le bas par des pics ponctuels.
 
 Testée à 75 % puis 60 % : **refusée**, la perte visuelle ne lui convient pas.
 Le réglage est remis à 100 % et ne doit plus être proposé.
+
+## Mesure après le branchement des maillages de lave (a8fca8d)
+
+Refaite dans **mes conditions exactes** — `Pipeline/perf/banc_autonome.sh`,
+deuxième passe à chaud — parce que la mesure d'Astra utilisait `-Endurance`
+et n'était donc pas comparable à la référence.
+
+| | Référence (21_optim) | Après a8fca8d |
+|---|---|---|
+| FPS moyen | 40,9 | 42,8 |
+| **FPS médian** | **53,6** | **43,8** |
+| **5 % bas** | **39,8** | **30,9** |
+| ms médian | 18,66 | 22,85 |
+| GPU | 25,17 | **23,43** |
+| Fil de rendu | 15,48 | **17,41** |
+
+**Lecture** : le GPU s'est amélioré de 1,7 ms mais la médiane perd 10 FPS et
+les pires images 9 FPS. Le goulot s'est déplacé sur le **fil de rendu**
+(+1,9 ms). C'est cohérent avec la nature du changement : des **maillages
+opaques** coûtent plus cher à préparer et à soumettre que des sprites
+additifs — ils écrivent la profondeur et sont soumis un par un.
+
+**Statut : régression probable, pas encore démontrée.** Une seule passe à
+chaud de chaque configuration, sur une machine dont j'ai documenté la dérive
+thermique (10 à 20 % entre deux passes identiques). Pour conclure il faut un
+A/B contemporain : revenir à la sauvegarde
+`Saved/BurnPantheraMeshOverride/backup/Content/`, mesurer, réappliquer,
+mesurer — dans la même session et après chauffe.
+
+**Ce n'est pas forcément un mal** : si la lave devient enfin visible, 43,8
+FPS médians peuvent valoir mieux que 53,6 avec des blocs noirs. C'est un
+arbitrage pour Chris, pas une décision technique.
