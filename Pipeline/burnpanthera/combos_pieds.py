@@ -8,14 +8,26 @@ ENCHAINEMENTS DE COUPS DE PIED, dont le dernier est charge de magma.
   2 FrappeMagma2  — fouette circulaire, jambe gauche (le corps pivote)
   3 FrappeMagma3  — coup de pied retourne, droite (dos a la cible puis talon)
   4 EruptionFinale — coup de pied descendant qui fend le sol (le magma sort)
+  + BondAvant, EsquiveFeline — le repertoire felin (bond, esquive au sol)
 
 Technique eprouvee sur Meyo (garde_v2.py) : rotations en ESPACE MONDE autour
 de la tete de l'os, deterministes quels que soient les rolls du rig. Elle
 regarde -Y, sa gauche est +X, le haut est +Z.
 
-Seules des ROTATIONS sont posees : aucune translation inventee, donc aucun
-probleme d'unites. Les longueurs d'os restent celles du squelette.
-Rendus de controle a l'image d'impact avant tout export.
+PASSE FELINE (07/09). Elle combattait droite comme un mannequin : bassin a sa
+hauteur de repos (101 cm), buste a 6 deg de la verticale, pied droit qui
+FLOTTAIT a 24 cm du sol. Trois changements de fond :
+
+  - la garde descend de 17 cm et jette le buste a 27 deg ;
+  - les appuis ne sont plus des angles mais des POINTS AU SOL (planter/appuis,
+    IK deux os + semelle remise a plat) : elle peut s'accroupir sans que les
+    pieds traversent le plancher ;
+  - les membres qui frappent sont VISES (tendre_jambe / tendre / griffe), pas
+    poses en angles relatifs — un genou flechi de 70 deg par la garde rendait
+    tout ajout relatif ininterpretable.
+
+Le bassin peut donc translater (descendre / avancer), ce qui donne au bond sa
+distance. Rendus de controle a l'image d'impact avant tout export.
 """
 import sys, os, math, bpy
 from mathutils import Vector, Matrix, Euler
