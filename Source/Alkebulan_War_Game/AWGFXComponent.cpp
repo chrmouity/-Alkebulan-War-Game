@@ -1019,6 +1019,30 @@ void UAWGFXComponent::OnAttackStarted(float Duration, bool bHeavy)
 		}
 	}
 
+	// LAVE : chaque frappe de BurnPanthera tranche avec une lame de feu du
+	// pack FIRE AND LAVA ; les coups lourds ouvrent la grande entaille.
+	if (FX.Element == EAWGElement::Lava && !FXCoupe(12))
+	{
+		if (UNiagaraSystem* Lame = AWGNiagara::FireLava(
+				bHeavy ? TEXT("Fire_Slash_Large") : TEXT("Fire_SwordTrail")))
+		{
+			AWGFX::Ephemere(AWGFX::NoShadow(UNiagaraFunctionLibrary::SpawnSystemAtLocation(
+				GetWorld(), Lame,
+				GetOwner()->GetActorLocation()
+					+ GetOwner()->GetActorForwardVector() * 110.f + FVector(0, 0, 55.f),
+				GetOwner()->GetActorRotation())), Duration + 0.6f);
+		}
+		if (bHeavy)
+		{
+			if (UNiagaraSystem* Sol = AWGNiagara::FireLava(TEXT("LargeHit_Ground")))
+			{
+				AWGFX::Ephemere(AWGFX::NoShadow(UNiagaraFunctionLibrary::SpawnSystemAtLocation(
+					GetWorld(), Sol,
+					GetOwner()->GetActorLocation() - FVector(0, 0, 78.f))), 1.4f);
+			}
+		}
+	}
+
 	// MAGIC WATER : chaque frappe de Meyo tranche avec une lame d'eau du pack,
 	// et les coups lourds declenchent la grande entaille.
 	if (FX.Element == EAWGElement::Water && !FXCoupe(12))
@@ -1594,6 +1618,18 @@ void UAWGFXComponent::SetMaxPowerAura(bool bOn)
 		{
 			A->SetVisibility(true, /*bPropagateToChildren=*/true);
 
+			// LAVE : a pleine puissance, BurnPanthera se charge du buff
+			// volcanique du pack FIRE AND LAVA (braises montantes).
+			if (FX.Element == EAWGElement::Lava && !AuraWindComp)
+			{
+				if (UNiagaraSystem* Braise = AWGNiagara::FireLava(TEXT("Buff")))
+				{
+					AuraWindComp = AWGFX::NoShadow(UNiagaraFunctionLibrary::SpawnSystemAttached(
+						Braise, A, NAME_None, FVector::ZeroVector,
+						FRotator::ZeroRotator,
+						EAttachLocation::SnapToTarget, /*bAutoDestroy=*/false));
+				}
+			}
 			// The storm-cat manifests INSIDE a real whirlwind (wind pack).
 			if (FX.Element == EAWGElement::Wind && !AuraWindComp)
 			{
@@ -1623,7 +1659,10 @@ void UAWGFXComponent::UpdateSillageEau(float DeltaTime)
 	// bizarres autour de Meyo (retire a la demande de Chris). L'eau qui
 	// accompagne ses deplacements vient du pack MAGIC WATER : une vraie
 	// eclaboussure a chaque appui de course, rien d'autre.
-	if (FX.Element != EAWGElement::Water)
+	// LAVE : BurnPanthera laisse une empreinte incandescente a chaque appui
+	// (Footstep_Monster du pack FIRE AND LAVA).
+	const bool bSillageLave = (FX.Element == EAWGElement::Lava);
+	if (FX.Element != EAWGElement::Water && !bSillageLave)
 	{
 		return;
 	}
@@ -1643,7 +1682,9 @@ void UAWGFXComponent::UpdateSillageEau(float DeltaTime)
 	if (SillageAccum >= 0.30f && !FXCoupe(11))
 	{
 		SillageAccum = 0.f;
-		if (UNiagaraSystem* Pas = AWGNiagara::MagicWater(TEXT("Water_Splash_Small")))
+		if (UNiagaraSystem* Pas = bSillageLave
+			? AWGNiagara::FireLava(TEXT("Footstep_Monster"))
+			: AWGNiagara::MagicWater(TEXT("Water_Splash_Small")))
 		{
 			AWGFX::Ephemere(AWGFX::NoShadow(UNiagaraFunctionLibrary::SpawnSystemAtLocation(
 				GetWorld(), Pas,
