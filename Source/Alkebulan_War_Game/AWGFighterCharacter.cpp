@@ -11,6 +11,7 @@
 #include "GameFramework/SpringArmComponent.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Animation/AnimSequenceBase.h"
+#include "AWGAnimInstance.h"
 #include "Animation/AnimNotifies/AnimNotifyState.h"
 #include "Kismet/GameplayStatics.h"
 #include "NiagaraFunctionLibrary.h"
@@ -215,6 +216,11 @@ void AAWGFighterCharacter::PlayAnim(UAnimSequenceBase* Anim, bool bLoop, float R
 		// Meme clip deja en boucle : on ne le redemarre pas (ca saccaderait),
 		// mais la CADENCE doit suivre — c'est elle qui porte la vitesse reelle
 		// et le sens de lecture quand le combattant recule.
+		if (UAWGAnimInstance* Fondu = Cast<UAWGAnimInstance>(GetMesh()->GetAnimInstance()))
+		{
+			Fondu->ReglerCadence(Rate);
+			return;
+		}
 		if (!FMath::IsNearlyEqual(GetMesh()->GetPlayRate(), Rate, 0.01f))
 		{
 			GetMesh()->SetPlayRate(Rate);
@@ -259,6 +265,28 @@ void AAWGFighterCharacter::PlayAnim(UAnimSequenceBase* Anim, bool bLoop, float R
 		return;
 	}
 	CurrentAnim = Anim;
+
+	// FONDU ENTRE CLIPS (awg.Fondu 1). Le noeud simple coupe net : c'est ce
+	// qui obligeait a faire raccorder chaque clip a 0,000 degre a la main.
+	// UAWGAnimInstance melange le clip sortant et le clip entrant, donc les
+	// transitions cessent de claquer. La duree vient de la fiche du
+	// personnage : chacun fond a SA maniere.
+	if (AWGAnim::FonduActif())
+	{
+		if (GetMesh()->GetAnimationMode() != EAnimationMode::AnimationBlueprint
+			|| !Cast<UAWGAnimInstance>(GetMesh()->GetAnimInstance()))
+		{
+			GetMesh()->SetAnimInstanceClass(UAWGAnimInstance::StaticClass());
+			GetMesh()->SetAnimationMode(EAnimationMode::AnimationBlueprint);
+		}
+		if (UAWGAnimInstance* Fondu = Cast<UAWGAnimInstance>(GetMesh()->GetAnimInstance()))
+		{
+			const float Duree = Def ? Def->FonduDuree : 0.15f;
+			Fondu->JouerClip(Anim, bLoop, Rate, bLoop ? Duree : Duree * 0.5f);
+			return;
+		}
+	}
+
 	GetMesh()->SetAnimationMode(EAnimationMode::AnimationSingleNode);
 	GetMesh()->PlayAnimation(Anim, bLoop);
 	GetMesh()->SetPlayRate(Rate);
@@ -541,6 +569,34 @@ void AAWGFighterCharacter::UpdateLocomotionAnim()
 		return;
 	}
 	const float Speed = GetVelocity().Size2D();
+
+	// LOCOMOTION INTERPOLEE : on donne au moteur une VITESSE, il tient la
+	// pose intermediaire. Marcher, s'arreter, ralentir et accelerer cessent
+	// d'etre des etats separes relies par un seuil. Le sens de la foulee
+	// reste porte par la cadence : elle se lit a l'envers en marche arriere.
+	if (AWGAnim::FonduActif() && Def->LocomotionSpace)
+	{
+		if (UAWGAnimInstance* Anim = Cast<UAWGAnimInstance>(GetMesh()->GetAnimInstance()))
+		{
+			const float Vers = Speed > 1.f
+				? FVector::DotProduct(GetVelocity().GetSafeNormal2D(),
+					GetActorForwardVector())
+				: 1.f;
+			float Cadence = Def->RunPlayRate;
+			if (Vers < -0.35f)
+			{
+				Cadence = -Cadence;          // elle recule : foulee inversee
+			}
+			else if (FMath::Abs(Vers) <= 0.35f)
+			{
+				Cadence *= 0.8f;             // pas chassé, faute de clip dedie
+			}
+			CurrentAnim = nullptr;           // on quitte le suivi clip-a-clip
+			Anim->JouerLocomotion(Def->LocomotionSpace, Speed, Cadence);
+			return;
+		}
+	}
+
 	if (Speed > 80.f)
 	{
 		// La cadence suit la vitesse reelle : la foulee reste calee au sol et

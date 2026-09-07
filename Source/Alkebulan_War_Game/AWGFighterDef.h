@@ -256,6 +256,22 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Anims")
 	TObjectPtr<UAnimSequenceBase> DodgeAnim = nullptr;
 
+	/**
+	 * Locomotion interpolee PROPRE AU PERSONNAGE : au lieu de basculer du
+	 * repos a la course a un seuil, le moteur tient la pose intermediaire
+	 * correspondant a la vitesse. C'est ce qui relie marcher, s'arreter,
+	 * ralentir et accelerer. Vide : on retombe sur l'ancien bascule.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Anims")
+	TObjectPtr<class UBlendSpace> LocomotionSpace = nullptr;
+
+	// Duree du fondu entre deux clips, en secondes. C'est un trait de
+	// CARACTERE, pas un reglage technique : BurnPanthera enchaine sec et
+	// felin, Meyo lie ses gestes, la Panthere passe presque sans transition.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Anims",
+		meta = (ClampMin = "0.0", ClampMax = "0.6"))
+	float FonduDuree = 0.15f;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Anims")
 	TObjectPtr<UAnimSequenceBase> HitReactAnim = nullptr;
 
