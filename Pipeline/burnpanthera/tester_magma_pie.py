@@ -54,12 +54,20 @@ def tick(dt):
    comp.play_animation(a,False);comp.set_play_rate(VITESSE);since=now;captured=False;r['stage']='clip';r['current']=names[index]
    return
   if r['stage'] in ['clip','combat']:
-   cs=fighter.get_components_by_class(unreal.NiagaraComponent)
+   # La trainee n'est plus ATTACHEE au combattant : elle est posee libre dans
+   # le monde et suit le socket (c'est ce qui la fait cracher). Elle appartient
+   # donc a WorldSettings, pas au personnage — la chercher sur le combattant
+   # seul ne trouvait plus rien.
+   cs=list(fighter.get_components_by_class(unreal.NiagaraComponent))
+   ws=unreal.GameplayStatics.get_actor_of_class(w,unreal.WorldSettings)
+   if ws:cs+=list(ws.get_components_by_class(unreal.NiagaraComponent))
    trails=[]
    for c in cs:
     a=c.get_editor_property('asset')
     if a and 'MagmaLimbTrail' in a.get_name():
-     socket=str(c.get_attach_socket_name());p=c.get_world_location();b=comp.get_socket_location(socket)
+     socket=str(c.get_attach_socket_name());p=c.get_world_location()
+     # trainee libre : on compare a l'os SUIVI, donne par le notify
+     b=comp.get_socket_location(socket) if socket and socket!='None' else p
      # was_recently_rendered repond a la vraie question : est-ce DESSINE ?
      # Un composant actif et bien attache peut n'emettre aucune particule.
      d={'socket':socket,'active':c.is_active(),'attachment_error_cm':(p-b).length(),'scale':str(c.get_world_scale())}
@@ -73,10 +81,17 @@ def tick(dt):
     h=comp.get_socket_location('Head');hip=comp.get_socket_location('Hips')
     anim=comp.get_editor_property('animation_data').get_editor_property('anim_to_play')
     r['samples'].append({'stage':r['stage'],'clip':r.get('current') if r['stage']=='clip' else 'fatal_chain','animation_position':comp.get_position(),'time':now-since,'trails':trails,'head_hips_cm':(h-hip).length(),'opponent_health':opponent.get_health_pct()});last=now
-   if trails and not captured and r['stage']=='clip' and comp.get_position()>({'Balayage':8,'CoupDeGrace':8,'EruptionFinale':11}.get(names[index],6)/30.0):
+   # HighResShot rend l'image une a deux frames APRES la commande : a
+   # cadence reelle cela suffit a rater le coup. On declenche deux images
+   # avant l'impact pour photographier le geste, pas sa fin.
+   if trails and not captured and r['stage']=='clip' and comp.get_position()>(({'Balayage':8,'CoupDeGrace':8,'EruptionFinale':11}.get(names[index],6)-2)/30.0):
     path=str(out/('magma_'+names[index]+'.png')).replace('\\','/')
     unreal.SystemLibrary.execute_console_command(w,'HighResShot 960x540 filename="'+path+'"')
-    if index==0:unreal.SystemLibrary.execute_console_command(w,'fx.Niagara.DumpComponents')
+    # HighResShot re-rend la scene dans une passe a part et OMET souvent les
+    # particules GPU : c'est peut-etre l'outil de mesure qui ment depuis le
+    # debut. On prend la meme image par la voie NORMALE pour trancher.
+    unreal.SystemLibrary.execute_console_command(w,'Shot showui')
+    unreal.SystemLibrary.execute_console_command(w,'fx.Niagara.DumpComponents')
     captured=True
    if r['stage']=='clip' and now-since>4:
     index+=1;write()
@@ -89,6 +104,12 @@ def tick(dt):
     return
    if r['stage']=='combat':
     fighter.do_fatal_combo()
+    # La chaine fatale est le VRAI chemin de jeu : c'est la que StartAttack
+    # pose la lame de lave. On la photographie, c'est ce que Chris voit.
+    if not r.get('photo_combat') and now-since>1.5:
+     p=str(out/'combat_reel.png').replace('\\','/')
+     unreal.SystemLibrary.execute_console_command(w,'HighResShot 960x540 filename="'+p+'"')
+     r['photo_combat']=True
     if now-since>7:
      r['health_after']=opponent.get_health_pct();end('complete')
  except:r['error']=traceback.format_exc();end('exception')

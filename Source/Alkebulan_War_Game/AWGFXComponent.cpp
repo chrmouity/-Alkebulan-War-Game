@@ -243,6 +243,15 @@ namespace AWGFX
 	static FAutoConsoleVariableRef CVarSansTourbillon(
 		TEXT("awg.SansTourbillon"), bDiagSansTourbillon,
 		TEXT("1 = ne pas attacher le tourbillon d'aura"));
+	// La trainee de membre de BurnPanthera existe et crache (mesure du 07/09 :
+	// 18 a 36 particules pendant le coup), mais elle ne se lit pas encore a
+	// l'ecran. Tant que ce n'est pas tranche en jeu, la lame posee devant elle
+	// RESTE : sinon on lui retire ce qui se voit sans rien donner en echange.
+	static bool bTraineeMembre = false;
+	static FAutoConsoleVariableRef CVarTraineeMembre(
+		TEXT("awg.TraineeMembre"), bTraineeMembre,
+		TEXT("1 = la trainee de membre remplace la lame posee devant le combattant"));
+	bool TraineeMembreActive() { return bTraineeMembre; }
 
 	// Inventaire a la demande : liste tout mesh visible du jeu avec son materiau.
 	// Sert a nommer precisement un element fautif au lieu de le deviner.
@@ -1021,7 +1030,11 @@ void UAWGFXComponent::OnAttackStarted(float Duration, bool bHeavy, bool bAuthore
 
 	// LAVE : chaque frappe de BurnPanthera tranche avec une lame de feu du
 	// pack FIRE AND LAVA ; les coups lourds ouvrent la grande entaille.
-	if (FX.Element == EAWGElement::Lava && !bAuthoredLavaFX && !FXCoupe(12))
+	//
+	// La lame cede la place a la trainee de membre seulement si celle-ci est
+	// armee (awg.TraineeMembre 1) : voir la declaration de l'interrupteur.
+	const bool bTraineeRemplace = bAuthoredLavaFX && AWGFX::TraineeMembreActive();
+	if (FX.Element == EAWGElement::Lava && !bTraineeRemplace && !FXCoupe(12))
 	{
 		if (UNiagaraSystem* Lame = AWGNiagara::FireLava(
 				bHeavy ? TEXT("Fire_Slash_Large") : TEXT("Fire_SwordTrail")))
