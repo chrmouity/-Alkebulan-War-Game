@@ -34,22 +34,23 @@ if arm.animation_data:
 # --- decimation (1M -> 150k, comme l'auto-rig valide en taille) -------------
 bpy.context.view_layer.objects.active = mesh
 tris0 = sum(len(p.vertices) - 2 for p in mesh.data.polygons)
-if tris0 > 160000:
+# REMESH DOUX (autorise par Chris) : 1M de triangles = crash GPU D3D11 mesure
+# sur l'Iris Xe le 13/08. Ratio 0.35 (~350k) : silhouette, pieds et UVs
+# preserves — l'echec precedent venait d'un ratio 0.13 bien trop brutal.
+if tris0 > 400000:
     mod = mesh.modifiers.new("dec", "DECIMATE")
-    mod.ratio = 150000.0 / tris0
+    mod.ratio = 350000.0 / tris0
     bpy.ops.object.modifier_apply(modifier=mod.name)
 tris1 = sum(len(p.vertices) - 2 for p in mesh.data.polygons)
-dire("decimation : %d -> %d tris" % (tris0, tris1))
-
-# --- normales SAINES : la decimation laisse des normales incoherentes -------
-# (surface qui tourne le dos a la lumiere -> personnage NOIR en jeu, membres
-# visuellement tordus). Recalcul coherent vers l'exterieur + lissage.
+dire("remesh doux : %d -> %d tris" % (tris0, tris1))
+# normales coherentes apres remesh (les incoherences rendaient des zones
+# noires/translucides)
 bpy.ops.object.mode_set(mode="EDIT")
 bpy.ops.mesh.select_all(action="SELECT")
 bpy.ops.mesh.normals_make_consistent(inside=False)
 bpy.ops.object.mode_set(mode="OBJECT")
 bpy.ops.object.shade_smooth()
-dire("normales recalculees (coherentes, vers l'exterieur) + lissage")
+dire("normales recalculees coherentes")
 
 # --- appliquer les echelles (la recette Meyo) -------------------------------
 def hauteur():
@@ -61,12 +62,16 @@ poids_avant = sum(len(v.groups) for v in mesh.data.vertices)
 dire("AVANT | armature echelle=(%.4f,%.4f,%.4f) mesh echelle=(%.4f,%.4f,%.4f)"
      % (arm.scale.x, arm.scale.y, arm.scale.z, mesh.scale.x, mesh.scale.y, mesh.scale.z))
 dire("AVANT | hauteur perso=%.4f m | influences=%d" % (h_avant, poids_avant))
+# RECETTE MEYO STRICTE : on applique UNIQUEMENT l'echelle (rotation=False).
+# Appliquer la rotation -90 du glTF desynchronisait les matrices de bind
+# entre mesh et armature -> mesh EXPLOSE des la pose de reference (mesure
+# le 16/08, ecran rempli de polygones). L'exporteur FBX gere l'axe seul.
 for o in (arm, mesh):
     bpy.ops.object.select_all(action="DESELECT")
     o.select_set(True)
     bpy.context.view_layer.objects.active = o
-    bpy.ops.object.transform_apply(location=False, rotation=True, scale=True)
-dire("echelles et rotations appliquees (armature + mesh)")
+    bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
+dire("echelles SEULES appliquees (recette Meyo stricte)")
 
 # --- queues d'os saines -----------------------------------------------------
 # Heritage glTF : les queues sont demesurees (jusqu'a 39 m). On les raccourcit
@@ -75,6 +80,11 @@ dire("echelles et rotations appliquees (armature + mesh)")
 # (la cause de l'explosion a l'ecran) redeviennent sains.
 bpy.context.view_layer.objects.active = arm
 bpy.ops.object.mode_set(mode="EDIT")
+# D'ABORD deconnecter tous les os : sur un os CONNECTE, la tete de l'enfant
+# suit la queue du parent — raccourcir les queues telescopait le squelette
+# entier en un point de ~5 uu (mesure le 16/08 : tete a 1.2 uu du bassin).
+for b in arm.data.edit_bones:
+    b.use_connect = False
 racc = 0
 for b in arm.data.edit_bones:
     L = (b.tail - b.head).length
@@ -83,7 +93,7 @@ for b in arm.data.edit_bones:
         b.tail = b.head + d * 0.22
         racc += 1
 bpy.ops.object.mode_set(mode="OBJECT")
-dire("queues d'os raccourcies (direction preservee) : %d os" % racc)
+dire("os deconnectes puis queues raccourcies : %d os (tetes INTACTES)" % racc)
 
 h_apres = hauteur()
 poids_apres = sum(len(v.groups) for v in mesh.data.vertices)

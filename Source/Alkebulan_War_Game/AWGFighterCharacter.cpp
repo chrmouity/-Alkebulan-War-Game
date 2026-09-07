@@ -1719,7 +1719,21 @@ namespace AWGTest
 					TEXT("NS_AWG_W_WindUpdraft"), TEXT("NS_AWG_W_Explosion"),
 					TEXT("NS_AWG_W_AirFlow"), TEXT("NS_AWG_Wind_Slash"),
 					TEXT("NS_AWG_SD_Flash"), TEXT("NS_AWG_SD_Shockwave"),
-					TEXT("NS_AWG_SD_Invocation"), TEXT("NS_AWG_SD_Charge") };
+					TEXT("NS_AWG_SD_Invocation"), TEXT("NS_AWG_SD_Charge"),
+					// FIRE AND LAVA (BurnPanthera) : indices 28-52
+					TEXT("NS_AWG_FL_AOE_ArrowBarrage"), TEXT("NS_AWG_FL_AOE_ConicVolcanicBlast"),
+					TEXT("NS_AWG_FL_AOE_DiskImpact"), TEXT("NS_AWG_FL_AOE_LinearVolcanicSpikes"),
+					TEXT("NS_AWG_FL_AOE_LinearVolcanicWave"), TEXT("NS_AWG_FL_AOE_Projectiles_Rotating"),
+					TEXT("NS_AWG_FL_AOE_Shockwave"), TEXT("NS_AWG_FL_AOE_VolcanicBombardment"),
+					TEXT("NS_AWG_FL_Buff"), TEXT("NS_AWG_FL_Fire_Arrow"),
+					TEXT("NS_AWG_FL_Fire_SkeletalMesh"), TEXT("NS_AWG_FL_Fire_Slash_Large"),
+					TEXT("NS_AWG_FL_Fire_StaticMesh"), TEXT("NS_AWG_FL_Fire_SwordTrail"),
+					TEXT("NS_AWG_FL_Footstep_Monster"), TEXT("NS_AWG_FL_Hit"),
+					TEXT("NS_AWG_FL_Hit_Arrow"), TEXT("NS_AWG_FL_Impact_Volcanic"),
+					TEXT("NS_AWG_FL_Impact_VolcanicSpikes"), TEXT("NS_AWG_FL_LargeHit_Ground"),
+					TEXT("NS_AWG_FL_Projectile_Ball"), TEXT("NS_AWG_FL_Projectile_Charging"),
+					TEXT("NS_AWG_FL_Projectile_Sharp"), TEXT("NS_AWG_FL_Slash_Impact"),
+					TEXT("NS_AWG_FL_Tornado_Lava") };
 				const int32 N = UE_ARRAY_COUNT(Noms);
 				const int32 ParLigne = 7;
 				// La grille se pose DEVANT la camera du joueur : chaque rangee
