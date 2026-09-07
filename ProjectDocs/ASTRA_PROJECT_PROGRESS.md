@@ -251,3 +251,114 @@ repayer :
 Le message du test dit désormais l'état du combattant au moment du refus,
 ce qui a permis d'écarter immédiatement la piste « encore en hit stun ».
 Script : `Pipeline/burnpanthera/verifier_touche_c.py`.
+
+
+## CHECKPOINT 05 — Passe anti-noir générale + trainée de membre (Opus 5, commit 9bc4393)
+
+### Le tournant : juger sur le VRAI chemin de jeu
+
+Pendant huit passes j'ai jugé les effets sur des **clips joués isolément**
+(`play_animation`). Or ce chemin ne déclenche jamais `StartAttack`, donc
+**aucun** des effets que Chris voit réellement. La capture qui a tout
+débloqué est celle de la **chaîne fatale en combat** (`do_fatal_combo`) :
+elle montrait une masse sombre couvrant les deux combattants et des dizaines
+de carrés noirs en vol. Le carré noir n'avait donc été éliminé que sur la
+trainée de membre ; il était intact partout ailleurs.
+
+**Règle à retenir : ne jamais valider un VFX sur un clip isolé.**
+
+### La passe anti-noir — APPLIQUÉE ET VÉRIFIÉE EN CAPTURE
+
+| Mesure | Valeur |
+|---|---|
+| Systèmes de feu et de lave inspectés | 25 |
+| Renderers **convertis** | **159** |
+| Renderers déjà sains | 20 |
+| Matériaux fautifs distincts | 13 |
+
+Tout matériau **MASKED / OPAQUE ou DEFAULT_LIT** est un carré noir en
+puissance sous EV 12. Chacun est remplacé par une variante **ADDITIVE +
+UNLIT construite avec SA PROPRE TEXTURE** (la matière est donc conservée),
+écrite sous `/Game/Fighters/BurnPanthera/VFX/Auto/`. En additif le résultat
+est fond + source : un pixel noir ajoute zéro. Un tel matériau **ne peut
+pas** noircir l'image — ce n'est pas un réglage à surveiller.
+
+Portée limitée aux systèmes `FL_`. **Meyo (`MW_`) et Panthère Nébuleuse
+(`W_`) ne sont pas touchés** : leurs copies sont vierges et validées par
+Chris. Les matériaux du pack d'origine ne sont jamais modifiés.
+
+Script rejouable : `Pipeline/burnpanthera/passe_anti_noir.py` (changer le
+préfixe pour traiter un autre personnage, si Chris le demande).
+
+**Preuve** : `Saved/BurnPantheraMagmaAudit/combat_reel.png`. Avant, une masse
+sombre et des carrés noirs ; après, les deux combattants parfaitement
+lisibles et seulement la lueur orangée du contact.
+
+### La trainée de membre — MÉCANISME RÉPARÉ, LISIBILITÉ NON ACQUISE
+
+`UAWGLimbTrailNotify` (`Source/Alkebulan_War_Game/AWGLimbTrailNotify.h/.cpp`)
+pose l'effet **libre dans le monde** et lui donne la position de l'os à
+chaque image, au lieu de l'attacher au socket.
+
+Mesure qui le justifie — les trainées du pack crachent à la **distance
+parcourue**, et attachée à un os une trainée ne parcourt rien :
+
+```
+attachée au socket : Trail  1   Splashes  0   Debris  0   Fire  0
+suivant l'os libre : Trail 18   Splashes 19   Debris 27   Fire 36
+```
+
+Effet de bord bienvenu : un effet non attaché n'hérite plus de l'échelle de
+l'os (facteur 104,69), donc l'échelle se règle en unités franches.
+
+**Mais elle ne se LIT toujours pas à l'écran**, et ce n'est ni la taille
+(essais à 2,2 et à 9,0), ni l'intensité (émissif constant très lumineux),
+ni le matériau, ni le nombre de particules. Hypothèse restante **NON
+TESTÉE** : les émetteurs de lame émettent **le long d'une lame**, donc à
+distance de leur origine — multiplié par l'échelle, cela envoie les
+particules hors cadre. Vérifiable en observant le système isolé, bien cadré.
+
+**La lame posée devant elle RESTE en place** : sinon on retire ce qui se
+voit sans rien donner en échange. Le remplacement s'arme à la main :
+
+```
+awg.TraineeMembre 1    la trainée remplace la lame
+awg.TraineeMembre 0    la lame reste (défaut)
+```
+
+### Ce que l'API Niagara permet — et ne permet pas
+
+`NiagaraSystem` n'expose que `acquire_editor_element_handle` : **on ne peut
+ni ajouter ni régler un émetteur depuis Python**. Une trainée « écrite de
+zéro » n'est donc pas scriptable. On ne peut que dupliquer un système
+existant, repointer ses matériaux et régler l'échelle et les fenêtres. Toute
+autorisation d'émetteur passe par l'éditeur Niagara à la main.
+
+### TEST RESULTS
+
+| Scénario | Résultat |
+|---|---|
+| Carrés noirs en combat réel | **PASS** — disparus, capture à l'appui |
+| Lisibilité des personnages en combat | **PASS** — les deux visibles |
+| Trainée : particules émises | **PASS** — 1 → 18/36 |
+| Trainée : lisible à l'écran | **ÉCHEC** — hypothèse d'offset non testée |
+| Touche C | **PASS 4/4** (checkpoint 04) |
+| Dégâts | 1 impact, 9 dégâts, réaction Medium, stun 0,35 — **correct mais non concluant** : l'adversaire est projeté hors de portée et son tick est désactivé dans le harnais, donc le nombre d'impacts varie d'une passe à l'autre (4 puis 1). À revérifier avec un adversaire actif. |
+| FPS / performance | **UNTESTED** |
+
+### KNOWN ISSUES
+
+- **OPEN** — trainée de membre invisible (voir hypothèse ci-dessus).
+- **OPEN** — le harnais de test ne mesure pas les dégâts de façon stable.
+- **OPEN** — Meyo et Panthère Nébuleuse n'ont pas reçu la passe anti-noir.
+  C'est une **décision pour Chris** : leurs copies sont vierges et il les a
+  validées manette en main ; la passe changerait leur rendu.
+- **UNTESTED** — performance après conversion de 159 renderers en additif
+  (l'additif coûte en surdessin ; à profiler).
+
+### Prochaine action exacte
+
+Faire valider la passe anti-noir par Chris en jeu. Puis, selon sa réponse :
+soit l'étendre à Meyo et Panthère, soit reprendre la lisibilité de la
+trainée de membre en observant le système isolé et bien cadré pour confirmer
+l'offset des particules.
