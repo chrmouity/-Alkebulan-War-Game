@@ -119,54 +119,89 @@ def jambe(cote, cuisse_x, genou_x, pied_x=0.0, cuisse_z=0.0, cuisse_y=0.0):
     tourner(cote + "Foot", "X", pied_x)
 
 
+
+# ------------------------------------------------------------- liaisons
+# Le moteur bascule d'un clip a l'autre SANS FONDU (lecture en noeud simple) :
+# la derniere image d'un coup doit donc etre exactement la premiere du
+# suivant, sinon l'enchainement saute. Ces quatre poses sont partagees entre
+# les clips consecutifs — c'est ce qui rend la serie fluide.
+def L0():                       # depart de la serie
+    garde(1.0)
+
+
+def L1():                       # fin du coup 1 = depart du coup 2
+    garde(0.75)
+    jambe("Right", -20, 26, -5)   # la jambe qui vient de frapper se repose devant
+    tourner("Hips", "X", -5)      # le poids reste en avant
+    tourner("Hips", "Z", 10)      # le bassin s'arme deja pour le fouette
+
+
+def L2():                       # fin du coup 2 = depart du coup 3
+    garde(0.6)
+    jambe("Left", -24, 32, -5)    # appui gauche repose
+    tourner("Hips", "Z", 22)      # le corps reste ouvert, pret a pivoter
+    tourner("Spine02", "Z", 8)
+
+
+def L3():                       # fin du coup 3 = depart du coup 4
+    garde(0.55)
+    jambe("Right", -16, 30, -6)
+    tourner("Hips", "Z", -30)     # sortie de rotation, elle se replace
+    tourner("Spine02", "X", 4)
+
+
+def L4():                       # fin de la serie : retour en garde
+    garde(1.0)
+
+
 # ------------------------------------------------------------- les combos
 # (frame, fonction de pose) ; 30 images par seconde
 def frappe1():
     """Chasse frontale droite : chambre puis extension seche."""
     return [
-        (0,  lambda: (garde(1.0),)),
+        (0,  lambda: (L0(),)),
         (4,  lambda: (garde(0.7), jambe("Right", -55, 95, 5), tourner("Hips", "X", -6))),
         (8,  lambda: (garde(0.4), jambe("Right", -78, 8, -18), tourner("Hips", "X", -10),
                       tourner("Spine02", "X", 12), tourner("LeftArm", "X", 22))),
-        (13, lambda: (garde(0.7), jambe("Right", -50, 80, 0), tourner("Hips", "X", -5))),
-        (19, lambda: (garde(1.0),)),
+        (13, lambda: (garde(0.7), jambe("Right", -42, 60, 0), tourner("Hips", "X", -5))),
+        (19, lambda: (L1(),)),
     ]
 
 
 def frappe2():
     """Fouette circulaire gauche : le bassin pivote, la jambe balaie."""
     return [
-        (0,  lambda: (garde(1.0),)),
+        (0,  lambda: (L1(),)),
         (4,  lambda: (garde(0.6), jambe("Left", -52, 92, 5),
                       tourner("Hips", "Z", 26))),
         (9,  lambda: (garde(0.3), jambe("Left", -76, 14, -14),
                       tourner("Hips", "Z", 58), tourner("Spine02", "Z", 14),
                       tourner("RightArm", "Y", -70), tourner("LeftArm", "X", 34))),
-        (14, lambda: (garde(0.6), jambe("Left", -46, 74, 0),
-                      tourner("Hips", "Z", 28))),
-        (20, lambda: (garde(1.0),)),
+        (14, lambda: (garde(0.6), jambe("Left", -40, 60, 0),
+                      tourner("Hips", "Z", 26))),
+        (20, lambda: (L2(),)),
     ]
 
 
 def frappe3():
     """Coup de pied retourne droit : demi-tour, talon dans l'axe."""
     return [
-        (0,  lambda: (garde(1.0),)),
+        (0,  lambda: (L2(),)),
         (5,  lambda: (garde(0.5), tourner("Hips", "Z", -70), tourner("Spine", "Z", 24),
                       tourner("neck", "Z", 40))),
         (10, lambda: (garde(0.2), tourner("Hips", "Z", -128), tourner("Spine02", "Z", -14),
                       jambe("Right", -74, 10, -20, cuisse_z=-26),
                       tourner("neck", "Z", 62), tourner("LeftArm", "X", 40))),
-        (15, lambda: (garde(0.5), tourner("Hips", "Z", -84),
-                      jambe("Right", -40, 66, 0))),
-        (22, lambda: (garde(1.0),)),
+        (15, lambda: (garde(0.5), tourner("Hips", "Z", -70),
+                      jambe("Right", -32, 52, 0))),
+        (22, lambda: (L3(),)),
     ]
 
 
 def finale():
     """Coup de pied descendant : la jambe monte haut puis fend le sol."""
     return [
-        (0,  lambda: (garde(1.0),)),
+        (0,  lambda: (L3(),)),
         (5,  lambda: (garde(0.5), jambe("Right", -95, 30, 0), tourner("Hips", "X", -12),
                       tourner("Spine02", "X", -10), tourner("LeftArm", "Y", 80))),
         (9,  lambda: (garde(0.3), jambe("Right", -128, 6, 8), tourner("Hips", "X", -18),
@@ -176,7 +211,7 @@ def finale():
                       tourner("LeftArm", "X", -30))),
         (20, lambda: (garde(0.6), jambe("Right", -16, 30, -6), tourner("Hips", "X", 5),
                       tourner("Spine02", "X", 6))),
-        (27, lambda: (garde(1.0),)),
+        (27, lambda: (L4(),)),
     ]
 
 
