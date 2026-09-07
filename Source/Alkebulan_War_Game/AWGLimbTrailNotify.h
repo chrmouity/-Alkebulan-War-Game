@@ -44,6 +44,17 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "AWG")
 	float Echelle = 2.f;
 
+	/**
+	 * Ecart vers l'exterieur du membre, en centimetres.
+	 *
+	 * Pose exactement sur l'os, l'effet nait A L'INTERIEUR du corps opaque et
+	 * ses particules additives sont masquees par le maillage : mesurees (18 a
+	 * 36 particules) mais invisibles. La lame que le C++ pose a 1,10 m DEVANT
+	 * la combattante, elle, se voit. On decale donc l'emission hors du corps.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "AWG")
+	float EcartMembre = 30.f;
+
 	virtual void NotifyBegin(USkeletalMeshComponent* Mesh, UAnimSequenceBase* Anim,
 		float TotalDuration, const FAnimNotifyEventReference& Ref) override;
 	virtual void NotifyTick(USkeletalMeshComponent* Mesh, UAnimSequenceBase* Anim,
