@@ -1,0 +1,138 @@
+{
+  "changed": [],
+  "already_correct": [
+    "/Game/AWG/VFX/NS_AWG_FL_AOE_ConicVolcanicBlast.NS_AWG_FL_AOE_ConicVolcanicBlast:Debris_Mesh_2.NiagaraMeshRendererProperties_0",
+    "/Game/AWG/VFX/NS_AWG_FL_AOE_ConicVolcanicBlast.NS_AWG_FL_AOE_ConicVolcanicBlast:NE_Hexagon_Rock.NiagaraMeshRendererProperties_0",
+    "/Game/AWG/VFX/NS_AWG_FL_AOE_ConicVolcanicBlast.NS_AWG_FL_AOE_ConicVolcanicBlast:NE_Hexagon_Rock.NiagaraMeshRendererProperties_2",
+    "/Game/AWG/VFX/NS_AWG_FL_AOE_DiskImpact.NS_AWG_FL_AOE_DiskImpact:Debris_Mesh_2.NiagaraMeshRendererProperties_0",
+    "/Game/AWG/VFX/NS_AWG_FL_AOE_DiskImpact.NS_AWG_FL_AOE_DiskImpact:NE_Hexagon_Rock_1.NiagaraMeshRendererProperties_2",
+    "/Game/AWG/VFX/NS_AWG_FL_AOE_LinearVolcanicSpikes.NS_AWG_FL_AOE_LinearVolcanicSpikes:Debris_Mesh_2.NiagaraMeshRendererProperties_0",
+    "/Game/AWG/VFX/NS_AWG_FL_AOE_LinearVolcanicSpikes.NS_AWG_FL_AOE_LinearVolcanicSpikes:NE_Hexagon_Rock_1.NiagaraMeshRendererProperties_0",
+    "/Game/AWG/VFX/NS_AWG_FL_AOE_LinearVolcanicSpikes.NS_AWG_FL_AOE_LinearVolcanicSpikes:NE_Hexagon_Rock_1.NiagaraMeshRendererProperties_2",
+    "/Game/AWG/VFX/NS_AWG_FL_AOE_LinearVolcanicWave.NS_AWG_FL_AOE_LinearVolcanicWave:Destroy_Mesh_3.NiagaraMeshRendererProperties_0",
+    "/Game/AWG/VFX/NS_AWG_FL_AOE_LinearVolcanicWave.NS_AWG_FL_AOE_LinearVolcanicWave:NE_Hexagon_Rock.NiagaraMeshRendererProperties_0",
+    "/Game/AWG/VFX/NS_AWG_FL_AOE_LinearVolcanicWave.NS_AWG_FL_AOE_LinearVolcanicWave:NE_Hexagon_Rock.NiagaraMeshRendererProperties_2",
+    "/Game/AWG/VFX/NS_AWG_FL_AOE_Projectiles_Rotating.NS_AWG_FL_AOE_Projectiles_Rotating:Debris_Mesh_2.NiagaraMeshRendererProperties_0",
+    "/Game/AWG/VFX/NS_AWG_FL_AOE_Projectiles_Rotating.NS_AWG_FL_AOE_Projectiles_Rotating:Lava001_1.NiagaraMeshRendererProperties_0",
+    "/Game/AWG/VFX/NS_AWG_FL_AOE_Projectiles_Rotating.NS_AWG_FL_AOE_Projectiles_Rotating:Lava_1.NiagaraMeshRendererProperties_0",
+    "/Game/AWG/VFX/NS_AWG_FL_AOE_Projectiles_Rotating.NS_AWG_FL_AOE_Projectiles_Rotating:Projectile_0.NiagaraMeshRendererProperties_0",
+    "/Game/AWG/VFX/NS_AWG_FL_AOE_VolcanicBombardment.NS_AWG_FL_AOE_VolcanicBombardment:Debris_Mesh_2.NiagaraMeshRendererProperties_0",
+    "/Game/AWG/VFX/NS_AWG_FL_AOE_VolcanicBombardment.NS_AWG_FL_AOE_VolcanicBombardment:Ground_Rocks_2.NiagaraMeshRendererProperties_0",
+    "/Game/AWG/VFX/NS_AWG_FL_AOE_VolcanicBombardment.NS_AWG_FL_AOE_VolcanicBombardment:Lava_1.NiagaraMeshRendererProperties_0",
+    "/Game/AWG/VFX/NS_AWG_FL_Footstep_Monster.NS_AWG_FL_Footstep_Monster:Ground_Rocks_3.NiagaraMeshRendererProperties_0",
+    "/Game/AWG/VFX/NS_AWG_FL_Hit.NS_AWG_FL_Hit:Debris_Mesh_2.NiagaraMeshRendererProperties_0",
+    "/Game/AWG/VFX/NS_AWG_FL_Impact_Volcanic.NS_AWG_FL_Impact_Volcanic:Debris_Mesh001_6.NiagaraMeshRendererProperties_0",
+    "/Game/AWG/VFX/NS_AWG_FL_Impact_Volcanic.NS_AWG_FL_Impact_Volcanic:Debris_Mesh_2.NiagaraMeshRendererProperties_0",
+    "/Game/AWG/VFX/NS_AWG_FL_Impact_Volcanic.NS_AWG_FL_Impact_Volcanic:Ground_Rocks_0.NiagaraMeshRendererProperties_0",
+    "/Game/AWG/VFX/NS_AWG_FL_Impact_Volcanic.NS_AWG_FL_Impact_Volcanic:NE_Hexagon_Rock_1.NiagaraMeshRendererProperties_0",
+    "/Game/AWG/VFX/NS_AWG_FL_Impact_Volcanic.NS_AWG_FL_Impact_Volcanic:NE_Hexagon_Rock_1.NiagaraMeshRendererProperties_2",
+    "/Game/AWG/VFX/NS_AWG_FL_Impact_VolcanicSpikes.NS_AWG_FL_Impact_VolcanicSpikes:Debris_Mesh_2.NiagaraMeshRendererProperties_0",
+    "/Game/AWG/VFX/NS_AWG_FL_Impact_VolcanicSpikes.NS_AWG_FL_Impact_VolcanicSpikes:Ground_Rocks_4.NiagaraMeshRendererProperties_1",
+    "/Game/AWG/VFX/NS_AWG_FL_Impact_VolcanicSpikes.NS_AWG_FL_Impact_VolcanicSpikes:NE_Hexagon_Rock_1.NiagaraMeshRendererProperties_0",
+    "/Game/AWG/VFX/NS_AWG_FL_Impact_VolcanicSpikes.NS_AWG_FL_Impact_VolcanicSpikes:NE_Hexagon_Rock_1.NiagaraMeshRendererProperties_2",
+    "/Game/AWG/VFX/NS_AWG_FL_LargeHit_Ground.NS_AWG_FL_LargeHit_Ground:Debris_Mesh_2.NiagaraMeshRendererProperties_0",
+    "/Game/AWG/VFX/NS_AWG_FL_LargeHit_Ground.NS_AWG_FL_LargeHit_Ground:Ground_Rocks_3.NiagaraMeshRendererProperties_0",
+    "/Game/AWG/VFX/NS_AWG_FL_Projectile_Ball.NS_AWG_FL_Projectile_Ball:Lava_1.NiagaraMeshRendererProperties_0",
+    "/Game/AWG/VFX/NS_AWG_FL_Projectile_Charging.NS_AWG_FL_Projectile_Charging:Lava001_1.NiagaraMeshRendererProperties_0",
+    "/Game/AWG/VFX/NS_AWG_FL_Projectile_Charging.NS_AWG_FL_Projectile_Charging:Lava_1.NiagaraMeshRendererProperties_0",
+    "/Game/AWG/VFX/NS_AWG_FL_Projectile_Sharp.NS_AWG_FL_Projectile_Sharp:Empty.NiagaraMeshRendererProperties_0",
+    "/Game/AWG/VFX/NS_AWG_FL_Tornado_Lava.NS_AWG_FL_Tornado_Lava:Empty001_1.NiagaraMeshRendererProperties_0",
+    "/Game/VFX/BurnPanthera/Magma/NS_BPX_Magma_Impact.NS_BPX_Magma_Impact:Debris_Mesh_2.NiagaraMeshRendererProperties_0",
+    "/Game/VFX/BurnPanthera/Magma/NS_BPX_Magma_Impact.NS_BPX_Magma_Impact:Ground_Rocks_3.NiagaraMeshRendererProperties_0"
+  ],
+  "skipped": [
+    {
+      "path": "/Game/AWG/VFX/NS_AWG_FL_AOE_ArrowBarrage.NS_AWG_FL_AOE_ArrowBarrage:Empty.NiagaraMeshRendererProperties_0",
+      "meshes": [
+        "SM_Arrow"
+      ]
+    },
+    {
+      "path": "/Game/AWG/VFX/NS_AWG_FL_AOE_ConicVolcanicBlast.NS_AWG_FL_AOE_ConicVolcanicBlast:Lava_0.NiagaraMeshRendererProperties_0",
+      "meshes": [
+        "SM_LavaPlane"
+      ]
+    },
+    {
+      "path": "/Game/AWG/VFX/NS_AWG_FL_AOE_DiskImpact.NS_AWG_FL_AOE_DiskImpact:Lava_Disk_0.NiagaraMeshRendererProperties_0",
+      "meshes": [
+        "SM_Disk_Lava"
+      ]
+    },
+    {
+      "path": "/Game/AWG/VFX/NS_AWG_FL_AOE_DiskImpact.NS_AWG_FL_AOE_DiskImpact:Shockwave_3.NiagaraMeshRendererProperties_2",
+      "meshes": [
+        "SM_Sphere"
+      ]
+    },
+    {
+      "path": "/Game/AWG/VFX/NS_AWG_FL_AOE_LinearVolcanicSpikes.NS_AWG_FL_AOE_LinearVolcanicSpikes:Ground_Rocks_2.NiagaraMeshRendererProperties_1",
+      "meshes": [
+        "SM_LavaPlane_Ground"
+      ]
+    },
+    {
+      "path": "/Game/AWG/VFX/NS_AWG_FL_AOE_LinearVolcanicWave.NS_AWG_FL_AOE_LinearVolcanicWave:Lava_0.NiagaraMeshRendererProperties_0",
+      "meshes": [
+        "SM_LavaPlane"
+      ]
+    },
+    {
+      "path": "/Game/AWG/VFX/NS_AWG_FL_AOE_LinearVolcanicWave.NS_AWG_FL_AOE_LinearVolcanicWave:Lava_End_2.NiagaraMeshRendererProperties_0",
+      "meshes": [
+        "SM_LavaPlane"
+      ]
+    },
+    {
+      "path": "/Game/AWG/VFX/NS_AWG_FL_AOE_LinearVolcanicWave.NS_AWG_FL_AOE_LinearVolcanicWave:Lava_Static_1.NiagaraMeshRendererProperties_0",
+      "meshes": [
+        "SM_LavaPlane_Ground"
+      ]
+    },
+    {
+      "path": "/Game/AWG/VFX/NS_AWG_FL_AOE_Shockwave.NS_AWG_FL_AOE_Shockwave:Lava_Disk_0.NiagaraMeshRendererProperties_0",
+      "meshes": [
+        "SM_Disk_Lava"
+      ]
+    },
+    {
+      "path": "/Game/AWG/VFX/NS_AWG_FL_AOE_Shockwave.NS_AWG_FL_AOE_Shockwave:Shockwave_3.NiagaraMeshRendererProperties_2",
+      "meshes": [
+        "SM_Sphere"
+      ]
+    },
+    {
+      "path": "/Game/AWG/VFX/NS_AWG_FL_AOE_VolcanicBombardment.NS_AWG_FL_AOE_VolcanicBombardment:Shockwave_0.NiagaraMeshRendererProperties_2",
+      "meshes": [
+        "SM_Sphere"
+      ]
+    },
+    {
+      "path": "/Game/AWG/VFX/NS_AWG_FL_Buff.NS_AWG_FL_Buff:Shockwave_0.NiagaraMeshRendererProperties_2",
+      "meshes": [
+        "SM_Sphere"
+      ]
+    },
+    {
+      "path": "/Game/AWG/VFX/NS_AWG_FL_Impact_Volcanic.NS_AWG_FL_Impact_Volcanic:Lava_Static_1.NiagaraMeshRendererProperties_0",
+      "meshes": [
+        "SM_LavaPlane_Ground"
+      ]
+    },
+    {
+      "path": "/Game/AWG/VFX/NS_AWG_FL_LargeHit_Ground.NS_AWG_FL_LargeHit_Ground:Shockwave_0.NiagaraMeshRendererProperties_2",
+      "meshes": [
+        "SM_Sphere"
+      ]
+    },
+    {
+      "path": "/Game/VFX/BurnPanthera/Magma/NS_BPX_Magma_Impact.NS_BPX_Magma_Impact:Shockwave_0.NiagaraMeshRendererProperties_2",
+      "meshes": [
+        "SM_Sphere"
+      ]
+    }
+  ],
+  "errors": [],
+  "saved_systems": [],
+  "success": true
+}
