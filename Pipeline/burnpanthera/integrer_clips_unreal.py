@@ -19,8 +19,12 @@ SRC_DIR = r'C:\Dev\Unreal Projects\Alkebulan_War_Game\Pipeline\burnpanthera\offi
 BRUT = '/Game/AWG/Diagnostics/BurnPanthera_KicksBruts_20260907'
 DEST = '/Game/AWG/Diagnostics/BurnPanthera_Kicks_20260907'
 REF = '/Game/AWG/Diagnostics/BurnPanthera_Marche_20260907/BPANIM_Marche_UnitesV4'
+# Tous les clips ont ete REEXPORTES avec la nouvelle garde felinne (bassin
+# 101 -> 84 cm, pied enfin pose au sol) : on les reprend tous, pas
+# seulement les deux nouveaux, sinon la garde ne raccorderait plus.
 CLIPS = ['FrappeMagma1', 'FrappeMagma2', 'FrappeMagma3', 'EruptionFinale', 'Repos',
-         'Poing1', 'Poing2', 'Balayage', 'CoupDeGrace']
+         'Poing1', 'Poing2', 'Balayage', 'CoupDeGrace',
+         'BondAvant', 'EsquiveFeline']
 # la chaine fatale tournait encore sur les clips retargetes de Meyo
 POINGS = ['Poing1', 'Poing2', 'Balayage', 'CoupDeGrace']
 
@@ -80,6 +84,9 @@ try:
                     da0.set_editor_property(p, arr)
             EAL.save_loaded_asset(da0)
             EAL.delete_asset(final_path)
+            # Un asset supprime reste en memoire et fait echouer la creation
+            # suivante au meme chemin (« creation refusee », mesure du 07/09).
+            unreal.SystemLibrary.collect_garbage()
         fab = unreal.AnimSequenceFactory()
         fab.set_editor_property('target_skeleton', sk)
         dst = TOOLS.create_asset('BPANIM_' + nom, DEST, unreal.AnimSequence, fab)
@@ -98,14 +105,29 @@ try:
         # laissait le bassin fige (constat du 07/09)
         nom_bassin = next(n for n in noms_os if n.lower() == 'hips')
         h0 = AL.get_bone_pose_for_frame(brut, nom_bassin, 0, False).translation
+        # La garde felinne descend le bassin de 16,5 cm. Prendre le DELTA par
+        # rapport a l'image 0 effacait cette descente : chaque clip repartait
+        # de la hauteur de reference (mesure du 07/09, bassin 99,8 partout).
+        # On utilise donc la hauteur ABSOLUE du clip — mais seulement si les
+        # unites concordent, verifie ici plutot que suppose.
+        ecart_origine = abs(h0.z - ref_local[nom_bassin].z)
+        absolu = ecart_origine < 0.5
+        r.setdefault('origine_bassin', {})[nom] = {
+            'brut_image0': round(h0.z, 3),
+            'reference': round(ref_local[nom_bassin].z, 3),
+            'mode': 'absolu' if absolu else 'delta'}
         for os_ in noms_os:
             pos, rot, scl = [], [], []
             for f in range(n_frames):
                 tr = AL.get_bone_pose_for_frame(brut, os_, min(f, n_frames - 1), False)
                 q = tr.rotation
                 if os_ == nom_bassin:
-                    d = tr.translation - h0
-                    pos.append(ref_local[os_] + d)
+                    if absolu:
+                        pos.append(tr.translation)
+                        d = tr.translation - ref_local[os_]
+                    else:
+                        d = tr.translation - h0
+                        pos.append(ref_local[os_] + d)
                     r.setdefault('bassin_delta_max', {})[nom] = max(
                         r.setdefault('bassin_delta_max', {}).get(nom, 0.0), abs(d.z))
                 else:
