@@ -247,6 +247,15 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Anims")
 	TObjectPtr<UAnimSequenceBase> DashAnim = nullptr;
 
+	// Esquive (touche C) : chaque combattant esquive A SA FACON. Le cadre
+	// impose la regle — pas lateral, i-frames, cout en chakra — le
+	// personnage decide du geste. BurnPanthera plonge bas comme un felin,
+	// Meyo se deplace en glissant, la Panthere disparait en vitesse.
+	// Vide : on retombe sur DashAnim puis sur la course, comme avant.
+	// Le COMPORTEMENT de l'esquive n'est pas touche : il est verrouille.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Anims")
+	TObjectPtr<UAnimSequenceBase> DodgeAnim = nullptr;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Anims")
 	TObjectPtr<UAnimSequenceBase> HitReactAnim = nullptr;
 

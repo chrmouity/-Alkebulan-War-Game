@@ -716,7 +716,13 @@ void AAWGFighterCharacter::DoDodge(const FVector2D& Axis)
 	}
 	UE_LOG(LogAWG, Warning, TEXT("%s PAS LATERAL %s (orbite %s)"), *GetName(),
 		bEau ? TEXT("EAU") : TEXT("VENT"), OrbitSign > 0 ? TEXT("droite") : TEXT("gauche"));
-	if (Def->DashAnim)
+	// L'esquive propre au personnage passe avant le dash generique : le
+	// cadre impose la regle, le combattant decide du geste.
+	if (Def->DodgeAnim)
+	{
+		PlayAnim(Def->DodgeAnim, false, 1.3f);
+	}
+	else if (Def->DashAnim)
 	{
 		PlayAnim(Def->DashAnim, true, 1.6f);
 	}
