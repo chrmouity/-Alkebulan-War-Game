@@ -3,7 +3,7 @@ import unreal,time,json,traceback,math
 from pathlib import Path
 unreal.EditorPythonScripting.set_keep_python_script_alive(True)
 out=Path(unreal.Paths.project_dir()).resolve()/'Saved'/'BurnPantheraMagmaAudit';out.mkdir(exist_ok=True)
-r={'stage':'starting','samples':[]};started=time.monotonic();since=started;selected=False;fighter=None;opponent=None;index=0;last=0;captured=False
+r={'stage':'starting','samples':[],'dt':[]};started=time.monotonic();since=started;selected=False;fighter=None;opponent=None;index=0;last=0;captured=False
 # Le ralenti sert a photographier le bon instant, mais le notify
 # dilate le temps de l'effet avec la cadence : a 0,3 les emetteurs
 # ne crachaient qu'UNE particule (dump Niagara du 07/09). On mesure
@@ -19,6 +19,8 @@ def tick(dt):
  global since,selected,fighter,opponent,index,last,captured
  try:
   now=time.monotonic()
+  # Cout image par image : on mesure avant de juger un reglage de rendu.
+  if r['stage'] in ('clip','combat') and dt>0:r['dt'].append(dt)
   if r['stage']=='ending':
    if now-since>2:unreal.unregister_slate_post_tick_callback(handle);unreal.SystemLibrary.quit_editor()
    return
@@ -111,7 +113,15 @@ def tick(dt):
      unreal.SystemLibrary.execute_console_command(w,'HighResShot 960x540 filename="'+p+'"')
      r['photo_combat']=True
     if now-since>7:
-     r['health_after']=opponent.get_health_pct();end('complete')
+     r['health_after']=opponent.get_health_pct()
+     d=sorted(r['dt'])
+     if d:
+      r['fps_moyen']=round(len(d)/sum(d),1)
+      r['fps_median']=round(1.0/d[len(d)//2],1)
+      r['fps_bas_5pc']=round(1.0/d[int(len(d)*0.95)],1)
+      r['images_mesurees']=len(d)
+     r['dt']=[]
+     end('complete')
  except:r['error']=traceback.format_exc();end('exception')
 unreal.EditorLoadingAndSavingUtils.load_map('/Game/Maps/Arena_Beach')
 handle=unreal.register_slate_post_tick_callback(tick)
