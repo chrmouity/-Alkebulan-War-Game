@@ -1,4 +1,4 @@
-"""Preparer l'Animation Blueprint de BurnPanthera — la part scriptable.
+"""Un Animation Blueprint PROPRE A CHAQUE COMBATTANT.
 
 POURQUOI CE CHANTIER
 
@@ -9,9 +9,16 @@ AUCUN FONDU. Consequences vecues :
   - aucun melange entre le repos et la course : ca claque ;
   - la vitesse de course est simulee en trichant sur la cadence de lecture.
 
-La directive demande explicitement d'eliminer le snapping, le popping et le
-retour brutal au repos (section 26). Un graphe d'animation avec machine a
-etats et fondus le fait structurellement.
+La directive demande d'eliminer le snapping, le popping et le retour brutal
+au repos (section 26). Un graphe d'animation le fait structurellement.
+
+UN GRAPHE PAR PERSONNAGE, PAS UN GRAPHE COMMUN
+
+Section 14 de la directive : meme les actions universelles ont une animation
+differente selon le combattant. Un graphe partage ramenerait tout le monde a
+la meme locomotion — exactement ce qui est interdit. Chaque combattant a
+donc SON graphe, lie a SON squelette, qu'il pourra remplir avec SES clips
+et SES durees de fondu.
 
 CE QUE PYTHON PEUT ET NE PEUT PAS
 
@@ -22,22 +29,21 @@ Verifie, pas suppose :
   - `EdGraphPin` est ABSENT et aucune fonction d'ajout de noeud n'existe
     -> on ne peut PAS cabler le graphe.
 
-On prepare donc la coquille complete et correcte, et le cablage du graphe
-reste une operation a la main, decrite pas a pas dans le rapport.
+On prepare donc la coquille complete et correcte ; le cablage du graphe est
+une operation a la main, decrite pas a pas dans ProjectDocs/AUDIT_COMBAT.md.
 
-RIEN N'EST BRANCHE SUR LE JEU : tant que le graphe est vide, le combattant
+RIEN N'EST BRANCHE SUR LE JEU : tant qu'un graphe est vide, le combattant
 continue de jouer ses animations comme avant. Aucune regression possible.
 """
 import unreal, json, traceback
 from pathlib import Path
 
-DOSSIER = '/Game/Fighters/BurnPanthera/Anim'
-NOM = 'ABP_BurnPanthera'
-SQUELETTE = '/Game/Fighters/BP/SK_BurnPantheraV4_Skeleton'
+DEFS = '/Game/Fighters/Defs/'
+FICHES = ['BurnPanthera', 'Meyo', 'Panthere', 'GuerrierBleu', 'LeopardCloak']
 
 # Les variables que le graphe lira. Elles sont ecrites par le C++ ; le
-# graphe ne fait que les consommer, ce qui garde la logique de combat en
-# C++ et n'en met aucune dans le Blueprint.
+# graphe ne fait que les consommer, ce qui garde toute la logique de combat
+# en C++ et n'en met aucune dans le Blueprint.
 VARIABLES = [
     ('Vitesse', 'float', "vitesse au sol en cm/s, pilote la course"),
     ('VersAvant', 'float', "produit scalaire vitesse/regard : negatif = recule"),
@@ -46,44 +52,71 @@ VARIABLES = [
     ('Etat', 'int32', "EAWGFighterState, pour la machine a etats"),
 ]
 
-r = {'variables': [], 'erreurs': []}
+r = {'graphes': {}, 'erreurs': []}
 BEL = unreal.BlueprintEditorLibrary
 EAL = unreal.EditorAssetLibrary
+TOOLS = unreal.AssetToolsHelpers.get_asset_tools()
+
+
+def dossier_de(da, nom):
+    """Le graphe vit a cote du personnage, pas dans un dossier fourre-tout."""
+    m = da.get_editor_property('mesh')
+    if m:
+        # /Game/Fighters/BP/SK_... -> /Game/Fighters/BP/Anim
+        base = '/'.join(m.get_path_name().split('.')[0].split('/')[:-1])
+        return base + '/Anim'
+    return '/Game/Fighters/' + nom + '/Anim'
+
 
 try:
-    if not EAL.does_directory_exist(DOSSIER):
-        EAL.make_directory(DOSSIER)
-    sk = unreal.load_asset(SQUELETTE)
-    assert sk, 'squelette introuvable : ' + SQUELETTE
+    for nom in FICHES:
+        da = unreal.load_asset(DEFS + 'DA_Fighter_' + nom)
+        if not da:
+            r['erreurs'].append('fiche absente : ' + nom)
+            continue
+        mesh = da.get_editor_property('mesh')
+        if not mesh:
+            r['graphes'][nom] = {'ignore': 'aucun maillage sur la fiche'}
+            continue
+        sk = mesh.skeleton
+        if not sk:
+            r['graphes'][nom] = {'ignore': 'maillage sans squelette'}
+            continue
 
-    chemin = DOSSIER + '/' + NOM
-    if EAL.does_asset_exist(chemin):
-        EAL.delete_asset(chemin)
-        unreal.SystemLibrary.collect_garbage()
+        dossier = dossier_de(da, nom)
+        if not EAL.does_directory_exist(dossier):
+            EAL.make_directory(dossier)
+        court = 'ABP_' + nom
+        chemin = dossier + '/' + court
+        if EAL.does_asset_exist(chemin):
+            EAL.delete_asset(chemin)
+            unreal.SystemLibrary.collect_garbage()
 
-    fab = unreal.AnimBlueprintFactory()
-    fab.set_editor_property('target_skeleton', sk)
-    abp = unreal.AssetToolsHelpers.get_asset_tools().create_asset(
-        NOM, DOSSIER, unreal.AnimBlueprint, fab)
-    assert abp, 'creation de l Animation Blueprint refusee'
-    r['asset'] = abp.get_path_name()
-    r['squelette'] = sk.get_path_name()
+        fab = unreal.AnimBlueprintFactory()
+        fab.set_editor_property('target_skeleton', sk)
+        abp = TOOLS.create_asset(court, dossier, unreal.AnimBlueprint, fab)
+        if not abp:
+            r['graphes'][nom] = {'erreur': 'creation refusee'}
+            continue
 
-    for nom, typ, note in VARIABLES:
+        posees = []
+        for v, typ, note in VARIABLES:
+            try:
+                BEL.add_member_variable(abp, v, BEL.get_basic_type_by_name(typ))
+                posees.append(v)
+            except Exception as e:
+                r['erreurs'].append('%s/%s : %s' % (nom, v, repr(e)[:70]))
         try:
-            t = BEL.get_basic_type_by_name(typ)
-            BEL.add_member_variable(abp, nom, t)
-            r['variables'].append({'nom': nom, 'type': typ, 'role': note})
+            BEL.compile_blueprint(abp)
+            compile_ok = True
         except Exception as e:
-            r['erreurs'].append('%s : %s' % (nom, repr(e)[:90]))
-
-    try:
-        BEL.compile_blueprint(abp)
-        r['compile'] = True
-    except Exception as e:
-        r['erreurs'].append('compilation : ' + repr(e)[:90])
-
-    assert EAL.save_loaded_asset(abp)
+            compile_ok = False
+            r['erreurs'].append('%s compilation : %s' % (nom, repr(e)[:70]))
+        EAL.save_loaded_asset(abp)
+        r['graphes'][nom] = {'asset': abp.get_path_name(),
+                             'squelette': sk.get_name(),
+                             'maillage': mesh.get_name(),
+                             'variables': posees, 'compile': compile_ok}
     r['saved'] = True
 except Exception:
     r['error'] = traceback.format_exc()
@@ -92,4 +125,4 @@ except Exception:
 out = Path(unreal.Paths.project_dir()).resolve() / 'Saved' / 'Audit'
 out.mkdir(parents=True, exist_ok=True)
 (out / 'animbp.json').write_text(json.dumps(r, indent=2), encoding='utf-8')
-unreal.log_warning('AWG_ANIMBP ' + str(r.get('saved', r.get('error'))))
+unreal.log_warning('AWG_ANIMBP %d graphes' % len(r['graphes']))

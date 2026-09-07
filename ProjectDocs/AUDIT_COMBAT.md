@@ -190,10 +190,22 @@ Vérifié, pas supposé :
 **Le graphe ne peut donc pas être câblé par script.** Même mur que pour les
 émetteurs Niagara.
 
-### Ce qui est prêt
+### Ce qui est prêt — un graphe PAR COMBATTANT
 
-`/Game/Fighters/BurnPanthera/Anim/ABP_BurnPanthera`, lié à son squelette,
-compilé, avec les cinq variables que le graphe consommera :
+Un graphe commun ramènerait tout le monde à la même locomotion, exactement
+ce que la section 14 interdit. Chacun a donc **le sien, lié à son propre
+squelette**, qu'il remplira avec **ses** clips et **ses** durées de fondu :
+
+| Combattant | Graphe | Squelette |
+|---|---|---|
+| BurnPanthera | `/Game/Fighters/BP/Anim/ABP_BurnPanthera` | `SK_BurnPantheraV4_Skeleton` |
+| Meyo | `/Game/Fighters/MeyoV6/Anim/ABP_Meyo` | `Meyo_PersoV6_Skeleton` |
+| Panthère Nébuleuse | `/Game/Fighters/Panthere/.../Anim/ABP_Panthere` | `nebuleusepanthere_Skeleton` |
+
+`GuerrierBleu` et `LeopardCloak` sont écartés : leur fiche ne porte aucun
+maillage, donc aucun squelette auquel lier un graphe.
+
+Les trois compilent, avec les cinq variables que le graphe consommera :
 
 | Variable | Type | Rôle |
 |---|---|---|
