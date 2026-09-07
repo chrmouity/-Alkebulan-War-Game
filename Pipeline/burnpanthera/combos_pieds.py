@@ -25,6 +25,9 @@ def dire(m):
 
 a = sys.argv[sys.argv.index("--") + 1:]
 GLB, OUT, MODE = a[0], a[1], (a[2] if len(a) > 2 else "apercu")
+# Arguments suivants (facultatifs) : les clips a traiter. Sans eux, tous.
+# Un rendu coute ~40 s : pendant le reglage on ne rend que le clip en cours.
+FILTRE = [n for n in a[3:] if n]
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.ops.import_scene.gltf(filepath=GLB)
@@ -44,6 +47,12 @@ for o in ([arm, mesh] if mesh else [arm]):
     o.select_set(True)
     bpy.context.view_layer.objects.active = o
     bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
+if MODE not in ("apercu", "export") and mesh is not None:
+    # Ni rendu ni FBX a produire : on jette le maillage. Chaque pose declenche
+    # une cinquantaine de view_layer.update(), et chacune redeforme les 50 Mo
+    # de peau — le controle passe de dix minutes a une poignee de secondes.
+    bpy.data.objects.remove(mesh, do_unlink=True)
+    mesh = None
 bpy.context.view_layer.objects.active = arm
 bpy.ops.object.mode_set(mode="EDIT")
 for b in arm.data.edit_bones:
@@ -179,26 +188,89 @@ bpy.context.view_layer.update()
 # positions au repos : c'est la que l'appui doit rester quand elle s'accroupit
 REPOS = {b.name: arm.pose.bones[b.name].matrix.translation.copy()
          for b in arm.data.bones}
+SOL = REPOS["LeftFoot"].z          # hauteur de cheville quand la semelle porte
+
+# Directions des membres AU REPOS. pointer()/plier() posent en ABSOLU : sans
+# reference de repos, une garde dosee a 0,2 serait identique a une garde pleine
+# et tous les clips partiraient d'une pose fausse. On interpole donc entre le
+# repos et la pose visee.
+D_REPOS = {}
+for _c in ("Left", "Right"):
+    D_REPOS[_c + "bras"] = (REPOS[_c + "ForeArm"] - REPOS[_c + "Arm"]).normalized()
+    D_REPOS[_c + "avant"] = (REPOS[_c + "Hand"] - REPOS[_c + "ForeArm"]).normalized()
+    D_REPOS[_c + "orteils"] = (REPOS[_c + "ToeBase"] - REPOS[_c + "Foot"]).normalized()
+
+
+def virer(d, deg):
+    """Fait pivoter une direction autour de la verticale : sert a tourner les
+    orteils de l'appui quand le bassin pivote (pied qui tourne sur la plante)."""
+    return Matrix.Rotation(math.radians(deg), 3, "Z") @ Vector(d)
+
+
+def melange(repos, vise, t):
+    """Direction dosee : t=0 rend la direction au repos, t=1 la pose visee."""
+    v = Vector(repos).normalized().lerp(Vector(vise).normalized(),
+                                        min(max(t, 0.0), 1.0))
+    return v if v.length > 1e-6 else Vector(vise)
+
+
+def planter(cote, cible, genou_vers, orteils=None):
+    """Pied POSE a l'endroit voulu : IK deux os, puis semelle remise a plat.
+    Indispensable des que le bassin descend — en rotations seules, 16 cm de
+    descente enfoncent les pieds de 16 cm dans le sol, et la semelle suit le
+    tibia (orteils sous le plancher) des que le genou plie beaucoup."""
+    jambe_ik(cote, cible, genou_vers=genou_vers)
+    pointer(cote + "Foot", cote + "ToeBase",
+            orteils if orteils is not None else D_REPOS[cote + "orteils"])
+
+
+def griffe(cote, dir_bras, dir_avant, poignet, i=1.0):
+    """Main en griffe : epaule basse, coude ouvert vers l'exterieur, avant-bras
+    ramene devant, poignet casse vers l'avant. Le rig n'a pas de doigts : la
+    griffe se lit par l'angle du poignet et l'ouverture du coude."""
+    plier(cote, melange(D_REPOS[cote + "bras"], dir_bras, i),
+          melange(D_REPOS[cote + "avant"], dir_avant, i), poignet * i)
 
 
 # --------------------------------------------------------------- postures
 def garde(intensite=1.0):
-    """Garde kunoichi : appuis courts, buste de trois quarts, poings hauts."""
+    """Garde FELINE. L'ancienne garde etait un mannequin debout : bassin a
+    101 cm (sa hauteur de repos), buste a 6 deg de la verticale, et le pied
+    droit FLOTTAIT a 24 cm du sol (mesure du 07/09, rendu Repos_i30).
+
+    Ici : bassin 16,5 cm plus bas, buste jete en avant, genoux tres flechis,
+    appuis ecartes et PLANTES (IK), tete haute sur l'adversaire, mains en
+    griffes. i dose l'ensemble (les clips l'abaissent pendant la frappe)."""
     i = intensite
-    tourner("Hips", "Z", -14 * i)
-    tourner("Spine02", "X", 5 * i)
-    tourner("Spine01", "X", 4 * i)
-    tourner("Spine", "Z", 8 * i)
-    tourner("neck", "Z", 8 * i)
-    tourner("Head", "X", -5 * i)
-    tourner("LeftUpLeg", "X", -12 * i)
-    tourner("LeftLeg", "X", 20 * i)
-    tourner("LeftFoot", "X", -10 * i)
-    tourner("RightUpLeg", "X", 8 * i)
-    tourner("RightLeg", "X", 22 * i)
-    tourner("RightFoot", "X", -12 * i)
-    bras("Left", 55 * i, -20 * i, -75 * i, -18 * i)
-    bras("Right", -52 * i, -12 * i, -88 * i, -22 * i)
+    tourner("Hips", "Z", -18 * i)        # de trois quarts, epaule gauche devant
+    tourner("Hips", "X", 10 * i)         # bascule anterieure du bassin
+    tourner("Spine02", "X", 26 * i)      # le buste part en avant...
+    tourner("Spine01", "X", 14 * i)
+    tourner("Spine", "X", 6 * i)
+    tourner("Spine", "Z", 10 * i)
+    tourner("neck", "X", -34 * i)        # ... mais la tete reste HAUTE
+    tourner("neck", "Z", 10 * i)
+    tourner("Head", "X", -18 * i)
+    tourner("LeftShoulder", "Y", 14 * i)      # epaules basses et enroulees
+    tourner("LeftShoulder", "Z", -10 * i)
+    tourner("RightShoulder", "Y", -14 * i)
+    tourner("RightShoulder", "Z", 10 * i)
+    descendre(-0.165 * i)                # le centre de gravite tombe
+    appuis(i)
+    griffe("Left", (0.58, -0.30, -0.76), (-0.24, -0.90, -0.36), 34, i)
+    griffe("Right", (-0.66, 0.10, -0.75), (0.40, -0.84, -0.36), 30, i)
+
+
+def appuis(i=1.0, dg=(0.0, 0.0), dd=(0.0, 0.0)):
+    """Replante les deux pieds au sol, ecartes et en quinconce. A rappeler
+    apres CHAQUE mouvement de bassin, sinon l'appui glisse ou decolle.
+    dg/dd decalent l'appui gauche/droit en metres (monde)."""
+    planter("Left", REPOS["LeftFoot"] + Vector((0.07, -0.16, 0.0)) * i
+            + Vector((dg[0], dg[1], 0.0)), (0.40, -1.0, 0.10),
+            melange(D_REPOS["Leftorteils"], (0.50, -0.62, -0.60), i))
+    planter("Right", REPOS["RightFoot"] + Vector((-0.09, 0.14, 0.0)) * i
+            + Vector((dd[0], dd[1], 0.0)), (-0.50, -1.0, 0.10),
+            melange(D_REPOS["Rightorteils"], (-0.60, -0.50, -0.62), i))
 
 
 def bras(cote, epaule_y, epaule_x=0.0, coude_x=0.0, main_x=0.0, epaule_z=0.0):
@@ -236,24 +308,25 @@ def L0():                       # depart de la serie
 
 
 def L1():                       # fin du coup 1 = depart du coup 2
-    garde(0.75)
-    jambe("Right", -20, 26, -5)   # la jambe qui vient de frapper se repose devant
+    garde(0.9)
     tourner("Hips", "X", -5)      # le poids reste en avant
     tourner("Hips", "Z", 10)      # le bassin s'arme deja pour le fouette
+    # la jambe qui vient de frapper se REPOSE devant, semelle a plat
+    appuis(0.9, dg=(0.02, 0.06), dd=(0.06, -0.42))
 
 
 def L2():                       # fin du coup 2 = depart du coup 3
-    garde(0.6)
-    jambe("Left", -24, 32, -5)    # appui gauche repose
+    garde(0.8)
     tourner("Hips", "Z", 22)      # le corps reste ouvert, pret a pivoter
     tourner("Spine02", "Z", 8)
+    appuis(0.8, dg=(-0.04, -0.16), dd=(0.0, 0.04))
 
 
 def L3():                       # fin du coup 3 = depart du coup 4
-    garde(0.55)
-    jambe("Right", -16, 30, -6)
+    garde(0.85)
     tourner("Hips", "Z", -30)     # sortie de rotation, elle se replace
     tourner("Spine02", "X", 4)
+    appuis(0.85, dg=(0.0, 0.08), dd=(0.0, -0.18))
 
 
 def L4():                       # fin de la serie : retour en garde
@@ -261,44 +334,57 @@ def L4():                       # fin de la serie : retour en garde
 
 
 def P1():                       # fin du direct = depart du crochet
-    garde(0.8)
+    garde(0.9)
     tourner("Hips", "Z", -12)
-    bras("Left", 58, -38, -60, -24)
-    bras("Right", -54, -4, -94, -24)
+    appuis(0.9, dg=(0.03, -0.05))
+    griffe("Left", (0.52, -0.44, -0.73), (-0.30, -0.86, -0.40), 34)
+    griffe("Right", (-0.68, 0.06, -0.73), (0.44, -0.82, -0.36), 30)
 
 
 def P2():                       # fin du crochet = depart du balayage
-    garde(0.7)
+    garde(0.85)
     tourner("Hips", "Z", 12)
     tourner("Spine02", "X", 8)
-    bras("Right", -58, -30, -70, -26)
-    bras("Left", 58, -6, -88, -20)
+    appuis(0.85, dd=(-0.04, -0.06))
+    griffe("Right", (-0.62, -0.40, -0.68), (0.36, -0.88, -0.32), 32)
+    griffe("Left", (0.60, -0.16, -0.78), (-0.20, -0.90, -0.38), 30)
 
 
 def P3():                       # fin du balayage = depart du coup de grace
-    garde(0.5)
-    jambe("Left", -6, 44, -10)
+    garde(0.75)
     tourner("Spine02", "X", 14)
-    bras("Left", 70, -16, -54, 4)
-    bras("Right", -50, 18, -98, -22)
+    descendre(-0.06)              # elle sort du balayage encore basse
+    appuis(0.75, dg=(0.04, 0.10), dd=(-0.06, -0.06))
+    griffe("Left", (0.64, -0.22, -0.72), (-0.16, -0.88, -0.44), 36)
+    griffe("Right", (-0.58, 0.20, -0.78), (0.42, -0.80, -0.42), 28)
 
 
 # ------------------------------------------------------------- les combos
 # (frame, fonction de pose) ; 30 images par seconde
 def frappe1():
-    """Chasse frontale droite : le bras gauche fend, le droit contre-balance."""
+    """Chasse frontale droite : le bras gauche fend, le droit contre-balance.
+    La jambe est desormais VISEE (tendre_jambe) et non posee en angles : depuis
+    que la garde flechit deja le genou de 70 deg, un +95 relatif repliait le
+    mollet contre la cuisse."""
     return [
         (0,  lambda: (L0(),)),
-        (3,  lambda: (garde(0.7), jambe("Right", -55, 95, 5), tourner("Hips", "X", -6),
-                      bras("Left", 62, -34, -58, -30),
-                      bras("Right", -46, 18, -102, -14))),
-        (6,  lambda: (garde(0.35), jambe("Right", -78, 8, -18), tourner("Hips", "X", -10),
+        (3,  lambda: (garde(0.85), tourner("Hips", "X", -6),
+                      appuis(0.85, dg=(0.0, -0.04)),
+                      tendre_jambe("Right", (0.10, -0.58, -0.81), 12, 0.52),
+                      griffe("Left", (0.52, -0.40, -0.75), (-0.28, -0.88, -0.38), 34),
+                      griffe("Right", (-0.60, 0.34, -0.72), (0.30, -0.86, -0.40), 30))),
+        (6,  lambda: (garde(0.6), tourner("Hips", "X", -10),
                       tourner("Spine02", "X", 12),
-                      bras("Left", 70, -62, -22, -44),
-                      bras("Right", -40, 46, -118, -8))),
-        (10, lambda: (garde(0.7), jambe("Right", -42, 60, 0), tourner("Hips", "X", -5),
-                      bras("Left", 60, -30, -60, -26),
-                      bras("Right", -50, 6, -96, -18))),
+                      planter("Left", REPOS["LeftFoot"] + Vector((0.06, -0.14, 0.0)),
+                              (0.40, -1.0, 0.10), (0.50, -0.62, -0.60)),
+                      tendre_jambe("Right", (0.06, -0.975, -0.21), -16, 0.99),
+                      tendre("Left", (0.22, -0.94, 0.26), 20),   # la griffe accompagne
+                      griffe("Right", (-0.66, 0.48, -0.58), (0.20, -0.60, -0.77), 26))),
+        (10, lambda: (garde(0.8), tourner("Hips", "X", -5),
+                      appuis(0.8, dg=(0.02, -0.06)),
+                      tendre_jambe("Right", (0.08, -0.74, -0.67), -6, 0.72),
+                      griffe("Left", (0.56, -0.32, -0.76), (-0.24, -0.88, -0.40), 32),
+                      griffe("Right", (-0.64, 0.12, -0.76), (0.40, -0.84, -0.36), 30))),
         (14, lambda: (L1(),)),
     ]
 
@@ -307,16 +393,24 @@ def frappe2():
     """Fouette circulaire gauche : le bras droit balaie avec le bassin."""
     return [
         (0,  lambda: (L1(),)),
-        (3,  lambda: (garde(0.55), jambe("Left", -52, 92, 5), tourner("Hips", "Z", 26),
-                      bras("Right", -60, -40, -64, -26),
-                      bras("Left", 66, 30, -70, -20))),
-        (7,  lambda: (garde(0.25), jambe("Left", -76, 14, -14),
-                      tourner("Hips", "Z", 58), tourner("Spine02", "Z", 14),
-                      bras("Right", -78, -66, -26, -40, epaule_z=-24),
-                      bras("Left", 58, 52, -96, -12))),
-        (11, lambda: (garde(0.6), jambe("Left", -40, 60, 0), tourner("Hips", "Z", 26),
-                      bras("Right", -62, -22, -70, -24),
-                      bras("Left", 60, 18, -84, -16))),
+        (3,  lambda: (garde(0.85), tourner("Hips", "Z", 26),
+                      planter("Right", REPOS["RightFoot"] + Vector((-0.06, 0.10, 0.0)),
+                              (-0.55, -0.85, 0.10), virer((-0.60, -0.50, -0.62), 20)),
+                      tendre_jambe("Left", (-0.18, -0.55, -0.82), 12, 0.50),
+                      griffe("Right", (-0.56, -0.46, -0.69), (0.34, -0.86, -0.38), 32),
+                      griffe("Left", (0.62, 0.26, -0.74), (-0.18, -0.86, -0.48), 30))),
+        (7,  lambda: (garde(0.6), tourner("Hips", "Z", 58), tourner("Spine02", "Z", 14),
+                      planter("Right", REPOS["RightFoot"] + Vector((-0.04, 0.08, 0.0)),
+                              (-0.70, -0.60, 0.10), virer((-0.60, -0.50, -0.62), 46)),
+                      tendre_jambe("Left", (-0.72, -0.64, -0.27), -10, 0.98),
+                      tendre("Right", (-0.86, 0.42, 0.28), 20),   # contrepoids
+                      griffe("Left", (0.40, -0.52, -0.76), (-0.44, -0.78, -0.44), 30))),
+        (11, lambda: (garde(0.8), tourner("Hips", "Z", 26),
+                      planter("Right", REPOS["RightFoot"] + Vector((-0.06, 0.10, 0.0)),
+                              (-0.55, -0.85, 0.10), virer((-0.60, -0.50, -0.62), 20)),
+                      tendre_jambe("Left", (-0.34, -0.70, -0.63), -6, 0.72),
+                      griffe("Right", (-0.62, -0.20, -0.75), (0.36, -0.86, -0.36), 30),
+                      griffe("Left", (0.60, -0.10, -0.79), (-0.22, -0.90, -0.36), 30))),
         (15, lambda: (L2(),)),
     ]
 
@@ -325,18 +419,27 @@ def frappe3():
     """Coup de pied retourne : bras serres pour lancer la rotation, puis ouverture."""
     return [
         (0,  lambda: (L2(),)),
-        (4,  lambda: (garde(0.45), tourner("Hips", "Z", -70), tourner("Spine", "Z", 24),
+        (4,  lambda: (garde(0.85), tourner("Hips", "Z", -70), tourner("Spine", "Z", 24),
                       tourner("neck", "Z", 40),
-                      bras("Left", 40, 10, -128, -34),
-                      bras("Right", -38, 8, -132, -30))),
-        (8,  lambda: (garde(0.18), tourner("Hips", "Z", -128), tourner("Spine02", "Z", -14),
-                      jambe("Right", -74, 10, -20, cuisse_z=-26),
+                      planter("Left", REPOS["LeftFoot"] + Vector((0.05, -0.12, 0.0)),
+                              (0.10, -1.0, 0.10), virer((0.50, -0.62, -0.60), -50)),
+                      planter("Right", REPOS["RightFoot"] + Vector((-0.02, 0.18, 0.0)),
+                              (-0.80, -0.55, 0.10), virer((-0.60, -0.50, -0.62), -60)),
+                      griffe("Left", (0.44, -0.30, -0.85), (-0.62, -0.70, -0.36), 30),
+                      griffe("Right", (-0.46, -0.26, -0.85), (0.62, -0.70, -0.34), 28))),
+        (8,  lambda: (garde(0.6), tourner("Hips", "Z", -128), tourner("Spine02", "Z", -14),
                       tourner("neck", "Z", 62),
-                      bras("Left", 74, -48, -34, -38),
-                      bras("Right", -30, 30, -140, -26))),
-        (12, lambda: (garde(0.5), tourner("Hips", "Z", -70), jambe("Right", -32, 52, 0),
-                      bras("Left", 58, -18, -72, -24),
-                      bras("Right", -48, 10, -100, -20))),
+                      planter("Left", REPOS["LeftFoot"] + Vector((0.05, -0.12, 0.0)),
+                              (-0.55, -0.75, 0.10), virer((0.50, -0.62, -0.60), -110)),
+                      tendre_jambe("Right", (0.16, -0.95, -0.27), -14, 0.98),
+                      tendre("Left", (0.66, 0.62, 0.42), 18),     # elle s'ouvre
+                      griffe("Right", (-0.52, -0.44, -0.72), (0.30, -0.84, -0.44), 28))),
+        (12, lambda: (garde(0.8), tourner("Hips", "Z", -70),
+                      planter("Left", REPOS["LeftFoot"] + Vector((0.05, -0.12, 0.0)),
+                              (0.10, -1.0, 0.10), virer((0.50, -0.62, -0.60), -50)),
+                      tendre_jambe("Right", (0.06, -0.72, -0.69), -6, 0.70),
+                      griffe("Left", (0.58, -0.26, -0.77), (-0.24, -0.88, -0.38), 30),
+                      griffe("Right", (-0.62, 0.10, -0.78), (0.38, -0.84, -0.38), 28))),
         (17, lambda: (L3(),)),
     ]
 
@@ -345,22 +448,32 @@ def finale():
     """Coup descendant : les deux bras montent haut puis fouettent vers le sol."""
     return [
         (0,  lambda: (L3(),)),
-        (4,  lambda: (garde(0.45), jambe("Right", -95, 30, 0), tourner("Hips", "X", -12),
+        (4,  lambda: (garde(0.8), tourner("Hips", "X", -12),
                       tourner("Spine02", "X", -10),
-                      bras("Left", 96, -30, -40, -40),
-                      bras("Right", -92, -26, -44, -36))),
-        (7,  lambda: (garde(0.25), jambe("Right", -128, 6, 8), tourner("Hips", "X", -18),
+                      appuis(0.8, dg=(0.02, 0.06)),
+                      tendre_jambe("Right", (0.10, -0.60, 0.79), 0, 0.62),
+                      tendre("Left", (0.34, -0.38, 0.86), 10),    # les bras montent
+                      tendre("Right", (-0.32, -0.40, 0.86), 8))),
+        (7,  lambda: (garde(0.65), tourner("Hips", "X", -18),
                       tourner("Spine02", "X", -16), tourner("neck", "X", 10),
-                      bras("Left", 118, -44, -20, -50),
-                      bras("Right", -112, -40, -24, -46))),
-        (11, lambda: (garde(0.18), jambe("Right", -34, 10, -22), tourner("Hips", "X", 10),
+                      planter("Left", REPOS["LeftFoot"] + Vector((0.05, -0.10, 0.0)),
+                              (0.40, -1.0, 0.10), (0.50, -0.62, -0.60)),
+                      tendre_jambe("Right", (0.14, -0.68, 0.72), 4, 0.99),
+                      tendre("Left", (0.28, -0.24, 0.93), 6),     # ... jusqu'en haut
+                      tendre("Right", (-0.26, -0.26, 0.93), 6))),
+        (11, lambda: (garde(0.7), tourner("Hips", "X", 10),
                       tourner("Spine02", "X", 13), tourner("Spine01", "X", 5),
-                      bras("Left", 34, 62, -54, 26),
-                      bras("Right", -30, 58, -58, 22))),
-        (16, lambda: (garde(0.6), jambe("Right", -16, 30, -6), tourner("Hips", "X", 5),
+                      descendre(-0.10),           # elle s'ecrase avec le talon
+                      planter("Left", REPOS["LeftFoot"] + Vector((0.06, -0.06, 0.0)),
+                              (0.40, -1.0, 0.10), (0.50, -0.62, -0.60)),
+                      tendre_jambe("Right", (0.14, -0.63, -0.76), -18, 0.92),
+                      tendre("Left", (0.34, -0.46, -0.82), 34),   # les griffes fouettent
+                      tendre("Right", (-0.32, -0.48, -0.82), 32))),
+        (16, lambda: (garde(0.85), tourner("Hips", "X", 5),
                       tourner("Spine02", "X", 6),
-                      bras("Left", 52, 10, -70, -14),
-                      bras("Right", -50, 8, -80, -18))),
+                      appuis(0.85, dd=(0.04, -0.30)),
+                      griffe("Left", (0.58, -0.26, -0.76), (-0.22, -0.88, -0.40), 32),
+                      griffe("Right", (-0.62, 0.08, -0.78), (0.40, -0.84, -0.36), 30))),
         (22, lambda: (L4(),)),
     ]
 
@@ -390,15 +503,18 @@ def poing1():
     legerement vers l'axe du corps : c'est tendre() qui garantit l'allonge."""
     return [
         (0,  lambda: (L4(),)),
-        (3,  lambda: (garde(0.8), tourner("Hips", "Z", -8),          # elle s'arme
+        (3,  lambda: (garde(0.9), tourner("Hips", "Z", -8),          # elle s'arme
+                      appuis(0.9, dg=(0.02, -0.04)),
                       plier("Left", (0.55, 0.10, -0.25), (-0.15, -0.55, 0.82), -22),
-                      bras("Right", -54, -6, -96, -26))),
-        (6,  lambda: (garde(0.35), tourner("Hips", "Z", 14), tourner("Spine02", "Z", -10),
+                      griffe("Right", (-0.66, 0.14, -0.73), (0.42, -0.82, -0.34), 30))),
+        (6,  lambda: (garde(0.7), tourner("Hips", "Z", 14), tourner("Spine02", "Z", -10),
+                      appuis(0.7, dg=(0.04, -0.10)),
                       tendre("Left", (-0.16, -0.98, 0.06), -14),     # LE DIRECT
                       plier("Right", (-0.60, 0.15, -0.30), (0.20, -0.45, 0.87), -26))),
-        (10, lambda: (garde(0.75), tourner("Hips", "Z", -2),
+        (10, lambda: (garde(0.85), tourner("Hips", "Z", -2),
+                      appuis(0.85, dg=(0.02, -0.06)),
                       plier("Left", (0.50, -0.25, -0.20), (-0.10, -0.62, 0.78), -20),
-                      bras("Right", -52, 2, -92, -22))),
+                      griffe("Right", (-0.64, 0.10, -0.75), (0.40, -0.84, -0.36), 30))),
         (14, lambda: (P1(),)),
     ]
 
@@ -408,16 +524,19 @@ def poing2():
     devant. La hanche lance, le buste accompagne."""
     return [
         (0,  lambda: (P1(),)),
-        (3,  lambda: (garde(0.7), tourner("Hips", "Z", -26),
+        (3,  lambda: (garde(0.9), tourner("Hips", "Z", -26),
+                      appuis(0.9, dd=(-0.03, 0.04)),
                       plier("Right", (-0.72, 0.20, -0.24), (0.05, -0.35, 0.93), -28),
-                      bras("Left", 60, -34, -62, -20))),
-        (6,  lambda: (garde(0.35), tourner("Hips", "Z", 28), tourner("Spine02", "Z", -18),
+                      griffe("Left", (0.56, -0.36, -0.75), (-0.26, -0.88, -0.38), 32))),
+        (6,  lambda: (garde(0.7), tourner("Hips", "Z", 28), tourner("Spine02", "Z", -18),
+                      appuis(0.7, dd=(-0.05, -0.08)),
                       plier("Right", (-0.62, -0.62, 0.28),      # le coude sort
                             (0.62, -0.78, 0.05), -30),          # l'avant-bras croise
                       plier("Left", (0.55, 0.05, -0.30), (-0.10, -0.40, 0.91), -22))),
-        (10, lambda: (garde(0.7), tourner("Hips", "Z", 4),
+        (10, lambda: (garde(0.85), tourner("Hips", "Z", 4),
+                      appuis(0.85, dd=(-0.03, -0.04)),
                       plier("Right", (-0.60, -0.20, -0.20), (0.25, -0.60, 0.76), -26),
-                      bras("Left", 58, -12, -84, -20))),
+                      griffe("Left", (0.58, -0.24, -0.78), (-0.22, -0.90, -0.36), 30))),
         (14, lambda: (P2(),)),
     ]
 
@@ -429,11 +548,12 @@ def balayage():
     def accroupie(dz, lacet, buste, dir_main):
         """Le lacet et le buste AVANT l'IK : sinon la rotation du bassin fait
         glisser l'appui qu'on vient de planter."""
-        garde(0.3)
+        garde(0.5)                                 # la garde descend deja de 8 cm
         tourner("Hips", "Z", lacet)
         tourner("Spine02", "X", buste)
         descendre(dz)
-        jambe_ik("Left", REPOS["LeftFoot"])        # l'appui reste plante
+        planter("Left", REPOS["LeftFoot"], (0.30, -1.0, 0.10),
+                virer((0.50, -0.62, -0.60), lacet * 0.5))   # l'appui pivote
         tendre("Left", dir_main, 30)               # la main cherche le sol
         plier("Right", (-0.55, -0.30, 0.10), (0.30, -0.70, 0.65), -18)
     def arc(f):
@@ -444,7 +564,7 @@ def balayage():
         u = (f - 4) / 7.0                       # 0 a l'armement, 1 a la fin
         ang = math.radians(-80.0 + 165.0 * u)   # de sa droite vers sa gauche
         creux = math.sin(math.pi * min(max(u, 0.0), 1.0))
-        accroupie(-0.24 - 0.11 * creux, -26 + 70 * u, 24 + 12 * creux,
+        accroupie(-0.17 - 0.11 * creux, -26 + 70 * u, 24 + 12 * creux,
                   (0.32, -0.42 + 0.12 * u, -0.84))
         # Le pied doit RESTER PRES DU SOL pendant qu'elle s'arme : une jambe
         # repliee sous un bassin a 76 cm laisse le pied a 64 cm en l'air,
@@ -457,9 +577,11 @@ def balayage():
                      pied_x=-12, portee=0.80 + 0.20 * v)
     etapes = [(0, lambda: (P2(),))]
     etapes += [(f, (lambda g: (lambda: arc(g)))(f)) for f in range(4, 12)]
-    etapes += [(13, lambda: (accroupie(-0.16, 12, 16, (0.26, -0.60, -0.75)),
-                             jambe_ik("Right", REPOS["RightFoot"]
-                                      + Vector((0.10, -0.06, 0.05))))),
+    etapes += [(13, lambda: (accroupie(-0.09, 12, 16, (0.26, -0.60, -0.75)),
+                             planter("Right", REPOS["RightFoot"]
+                                     + Vector((0.06, -0.10, 0.0)),
+                                     (-0.40, -1.0, 0.10),
+                                     virer((-0.60, -0.50, -0.62), 10)))),
                (17, lambda: (P3(),))]
     return etapes
 
@@ -469,20 +591,136 @@ def coup_de_grace():
     remonte a la verticale — c'est l'angle du coude qui fait l'uppercut."""
     return [
         (0,  lambda: (P3(),)),
-        (4,  lambda: (garde(0.5), tourner("Spine02", "X", 16), tourner("Hips", "Z", -22),
+        (4,  lambda: (garde(0.8), tourner("Spine02", "X", 16), tourner("Hips", "Z", -22),
+                      appuis(0.8, dd=(-0.02, 0.04)),
                       plier("Right", (-0.30, 0.25, -0.92),        # le poing part d'en bas
                             (-0.05, -0.35, -0.94), 16),
-                      bras("Left", 62, -22, -70, -22))),
-        (8,  lambda: (garde(0.25), tourner("Spine02", "X", -20), tourner("Hips", "Z", 18),
-                      jambe("Right", -92, 88, 10),                # le genou monte avec
+                      griffe("Left", (0.60, -0.26, -0.75), (-0.20, -0.90, -0.36), 32))),
+        (8,  lambda: (garde(0.7), tourner("Spine02", "X", -20), tourner("Hips", "Z", 18),
+                      planter("Left", REPOS["LeftFoot"] + Vector((0.05, -0.10, 0.0)),
+                              (0.40, -1.0, 0.10), (0.50, -0.62, -0.60)),
+                      tendre_jambe("Right", (0.06, -0.42, -0.90), 20, 0.42),  # genou haut
                       # bras TENDU vers le haut : replie, le poing ne montait
                       # que de 11 cm (mesure) — c'est ce qui envoie l'adversaire
                       tendre("Right", (0.04, -0.42, 0.91), -30),
                       plier("Left", (0.52, -0.10, -0.25), (-0.12, -0.50, 0.86), -20))),
-        (13, lambda: (garde(0.45), tourner("Spine02", "X", -6), jambe("Right", -46, 62, 0),
+        (13, lambda: (garde(0.85), tourner("Spine02", "X", -6),
+                      appuis(0.85, dd=(0.02, -0.16)),
                       plier("Right", (-0.45, -0.45, 0.10), (0.10, -0.60, 0.79), -28),
-                      bras("Left", 60, 6, -86, -18))),
+                      griffe("Left", (0.58, -0.20, -0.78), (-0.22, -0.90, -0.34), 30))),
         (19, lambda: (L4(),)),
+    ]
+
+
+# ------------------------------------------------------------- le felin
+def bond_avant():
+    """BOND FELIN vers l'avant : compression basse, detente violente, corps
+    ALLONGE quasi horizontal, reception accroupie prete a repartir.
+
+    En vol le bassin PIQUE (rotation X du bassin : tout le corps suit) et
+    monte : c'est ce qui donne le corps tendu a l'horizontale. Les jambes
+    sont visees en absolu, sinon la garde deja tres flechie les repliait."""
+    def compression(k):
+        """k = 0 garde basse, k = 1 tassee au ras du sol, prete a partir."""
+        garde(1.0)
+        tourner("Hips", "X", 12 * k)
+        tourner("Spine02", "X", 13 * k)
+        tourner("Spine01", "X", 6 * k)
+        tourner("neck", "X", -18 * k)
+        tourner("Head", "X", -6 * k)
+        descendre(-0.17 * k)
+        appuis(1.0, dg=(0.03 * k, -0.06 * k), dd=(-0.03 * k, 0.05 * k))
+        # les bras se ramenent en arriere, comme un sprinteur qui charge
+        griffe("Left", (0.44, 0.34 * k - 0.30 * (1 - k), -0.83),
+               (-0.14, -0.92, -0.36), 34)
+        griffe("Right", (-0.52, 0.38 * k + 0.10 * (1 - k), -0.76),
+               (0.24, -0.90, -0.36), 30)
+
+    def vol(pitch, dz, dg, dd, portee, tete):
+        """Corps en l'air. Aucune garde ici : la pose est entierement decrite,
+        sinon l'IK d'appui de la garde replanterait les pieds au sol."""
+        tourner("Hips", "X", pitch)
+        tourner("Spine02", "X", -7)          # legere cambrure : elle s'allonge
+        tourner("Spine01", "X", -6)
+        tourner("Spine", "X", -4)
+        tourner("neck", "X", tete)           # la tete reste sur la cible
+        tourner("Head", "X", tete * 0.45)
+        tourner("LeftShoulder", "Y", 10)
+        tourner("RightShoulder", "Y", -10)
+        descendre(dz)
+        tendre_jambe("Left", dg, -16, portee)
+        tendre_jambe("Right", dd, -14, portee)
+
+    def reception():
+        """Elle retombe ecrasee, main gauche au sol, deja prete a repartir."""
+        garde(1.0)
+        tourner("Hips", "X", 16)
+        tourner("Spine02", "X", 20)
+        tourner("Spine01", "X", 8)
+        tourner("neck", "X", -28)
+        tourner("Head", "X", -12)
+        descendre(-0.21)
+        appuis(1.0, dg=(0.10, -0.16), dd=(-0.10, 0.10))
+        tendre("Left", (0.36, -0.50, -0.79), 36)     # la main cherche le sol
+        griffe("Right", (-0.60, -0.22, -0.77), (0.34, -0.86, -0.38), 32)
+    return [
+        (0,  lambda: (L0(),)),
+        (4,  lambda: (compression(0.45),)),
+        (7,  lambda: (compression(1.0),)),
+        (10, lambda: (vol(50, 0.09, (0.14, 0.60, -0.79), (-0.12, 0.54, -0.83),
+                          0.93, -30),
+                      tendre("Left", (0.24, -0.93, 0.28), 24),
+                      tendre("Right", (-0.22, -0.93, 0.29), 20))),
+        (13, lambda: (vol(80, 0.17, (0.13, 0.93, -0.34), (-0.11, 0.94, -0.31),
+                          0.97, -48),
+                      tendre("Left", (0.20, -0.97, 0.12), 26),
+                      tendre("Right", (-0.18, -0.97, 0.14), 22))),
+        (16, lambda: (vol(56, 0.05, (0.18, 0.26, -0.95), (-0.16, -0.12, -0.98),
+                          0.72, -34),
+                      tendre("Left", (0.28, -0.88, -0.38), 30),
+                      plier("Right", (-0.58, -0.30, -0.76), (0.30, -0.86, -0.40), 28))),
+        (20, lambda: (reception(),)),
+        (27, lambda: (L0(),)),
+    ]
+
+
+def esquive_feline():
+    """ESQUIVE FELINE : elle passe SOUS le coup en s'ecartant vers sa gauche,
+    tres bas, une main effleure le sol, puis se relance.
+
+    Le bassin descend jusqu'a mi-cuisse et les deux appuis s'ecartent en fente
+    large : sans cet ecartement, la jambe n'atteint plus le sol (portee de
+    jambe 79 cm) et le pied traverserait le plancher."""
+    def bas(k, lacet, main):
+        """k = profondeur de l'esquive (0 = garde, 1 = au ras du sol)."""
+        garde(1.0)
+        tourner("Hips", "Y", 18 * k)          # le bassin bascule vers sa gauche
+        tourner("Hips", "X", 10 * k)
+        tourner("Hips", "Z", lacet)
+        tourner("Spine02", "Y", 20 * k)
+        tourner("Spine02", "X", 26 * k)       # le buste part presque a plat
+        tourner("Spine01", "Y", 10 * k)
+        tourner("Spine01", "X", 14 * k)
+        tourner("neck", "Y", -20 * k)         # la tete se redresse et reste sur
+        tourner("neck", "X", -40 * k)         # l'adversaire malgre le plongeon
+        tourner("Head", "X", -14 * k)
+        tourner("LeftShoulder", "Y", 16 * k)  # l'epaule d'appui tombe
+        descendre(-0.30 * k)
+        planter("Left", Vector((0.30 + 0.44 * k, -0.22 - 0.04 * k, SOL)),
+                (0.90, -0.45, 0.10), virer((0.50, -0.62, -0.60), 30 * k))
+        planter("Right", Vector((-0.34 - 0.18 * k, 0.08 + 0.14 * k, SOL)),
+                (-0.75, -0.60, 0.10), virer((-0.60, -0.50, -0.62), -20 * k))
+        tendre("Left", main, 38)              # la main va chercher le sol
+        griffe("Right", (-0.58, -0.26, -0.76), (0.36, -0.84, -0.40), 30)
+    return [
+        (0,  lambda: (L0(),)),
+        (3,  lambda: (bas(0.40, -6, (0.50, -0.42, -0.76)),)),
+        (7,  lambda: (bas(1.00, 4, (0.58, -0.24, -0.78)),)),
+        (10, lambda: (bas(0.88, 16, (0.62, -0.18, -0.76)),)),
+        (14, lambda: (bas(0.35, 12, (0.44, -0.60, -0.67)),
+                      griffe("Left", (0.60, -0.30, -0.74),
+                             (-0.22, -0.90, -0.36), 32))),
+        (19, lambda: (L0(),)),
     ]
 
 
@@ -490,7 +728,9 @@ COMBOS = [("Repos", repos(), [30]),
           ("FrappeMagma1", frappe1(), [6]), ("FrappeMagma2", frappe2(), [7]),
           ("FrappeMagma3", frappe3(), [8]), ("EruptionFinale", finale(), [7, 11]),
           ("Poing1", poing1(), [6]), ("Poing2", poing2(), [6]),
-          ("Balayage", balayage(), [8]), ("CoupDeGrace", coup_de_grace(), [8, 4])]
+          ("Balayage", balayage(), [8]), ("CoupDeGrace", coup_de_grace(), [8, 4]),
+          ("BondAvant", bond_avant(), [10, 13, 20]),
+          ("EsquiveFeline", esquive_feline(), [7, 14])]
 
 
 def rendre(nom):
@@ -515,6 +755,8 @@ def rendre(nom):
 
 
 for nom, etapes, images_apercu in COMBOS:
+    if FILTRE and nom not in FILTRE:
+        continue
     arm.animation_data_create()
     act = bpy.data.actions.new(nom)
     arm.animation_data.action = act
@@ -540,12 +782,17 @@ for nom, etapes, images_apercu in COMBOS:
                 return (m - e).length * 100.0, lg * 100.0, m.z * 100.0
             tg, lg, zg = tension("Left")
             td, ld, zd = tension("Right")
+            # inclinaison du buste : angle de la ligne bassin -> nuque avec la
+            # verticale. 0 = mannequin debout, 90 = corps a l'horizontale.
+            bu = arm.pose.bones["neck"].matrix.translation - h
+            buste = math.degrees(math.acos(max(-1.0, min(1.0, bu.z / bu.length))))
             dire("MESURE %s i%d : poing G av %.0f cm tendu %.0f/%.0f h %.0f | "
                  "D av %.0f cm tendu %.0f/%.0f h %.0f | %s ecart %.0f haut %.0f | "
-                 "bassin %.0f"
+                 "bassin %.0f | buste %.0f deg"
                  % (nom, frame, av("LeftHand"), tg, lg, zg,
                     av("RightHand"), td, ld, zd, pied,
-                    (pv - h).to_2d().length * 100.0, pv.z * 100.0, h.z * 100.0))
+                    (pv - h).to_2d().length * 100.0, pv.z * 100.0, h.z * 100.0,
+                    buste))
     # ACCELERATION : lent a l arme, explosif a l impact, decompression apres.
     # (avant : tout en BEZIER doux, d ou des coups mous)
     f_impact = images_apercu[0] if images_apercu else None
@@ -575,7 +822,7 @@ for nom, etapes, images_apercu in COMBOS:
             rendre("%s_i%d" % (nom, f_ap))
             bpy.ops.object.mode_set(mode="POSE")
         dire("%s : %d cles, duree %.2f s" % (nom, len(etapes), fin / 30.0))
-    else:
+    elif MODE == "export":
         bpy.ops.object.mode_set(mode="OBJECT")
         bpy.ops.object.select_all(action="DESELECT")
         arm.select_set(True)
@@ -590,4 +837,9 @@ for nom, etapes, images_apercu in COMBOS:
         dire("EXPORT %s (%d octets, %.2f s)"
              % (os.path.basename(chemin), os.path.getsize(chemin), fin / 30.0))
         bpy.ops.object.mode_set(mode="POSE")
+    else:
+        # mode "mesure" (ou "verif" pour verifier_raccords.py) : ni rendu ni
+        # FBX. Avant, tout mode inconnu declenchait un export complet — dix
+        # minutes pour un simple controle de raccords.
+        dire("%s : %d cles, duree %.2f s" % (nom, len(etapes), fin / 30.0))
 dire("FIN")

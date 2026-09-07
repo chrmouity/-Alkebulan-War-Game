@@ -64,6 +64,22 @@ namespace AWGNiagara
 			TEXT("/Game/AWG/VFX/NS_AWG_FL_%s.NS_AWG_FL_%s"), Nom, Nom));
 	}
 
+	/**
+	 * Le pack propre a BurnPanthera : memes emetteurs que FIRE AND LAVA —
+	 * la regle du projet impose que tout ce qui s'affiche vienne des packs
+	 * autorises — mais re-habilles avec SES materiaux, a la palette relevee
+	 * dans la reference de Rôshi (coeur 0,99/0,97/0,63, flamme 0,91/0,70/0,27).
+	 * On retombe sur le pack d'origine si l'asset manque : jamais d'ecran vide.
+	 */
+	static UNiagaraSystem* PackBurn(const TCHAR* Chemin, const TCHAR* Secours)
+	{
+		if (UNiagaraSystem* S = Load(Chemin))
+		{
+			return S;
+		}
+		return FireLava(Secours);
+	}
+
 	static UNiagaraSystem* FluidSplash()
 	{
 		// Vraie simulation FLIP 2D (Niagara Fluids) : ecoulement, pression,
@@ -1036,8 +1052,14 @@ void UAWGFXComponent::OnAttackStarted(float Duration, bool bHeavy, bool bAuthore
 	const bool bTraineeRemplace = bAuthoredLavaFX && AWGFX::TraineeMembreActive();
 	if (FX.Element == EAWGElement::Lava && !bTraineeRemplace && !FXCoupe(12))
 	{
-		if (UNiagaraSystem* Lame = AWGNiagara::FireLava(
-				bHeavy ? TEXT("Fire_Slash_Large") : TEXT("Fire_SwordTrail")))
+		// Son pack a elle : memes emetteurs, mais la palette de Rôshi.
+		if (UNiagaraSystem* Lame = bHeavy
+				? AWGNiagara::PackBurn(
+					TEXT("/Game/FX/NS_BurnPanthera_Magma_Base.NS_BurnPanthera_Magma_Base"),
+					TEXT("Fire_Slash_Large"))
+				: AWGNiagara::PackBurn(
+					TEXT("/Game/VFX/BurnPanthera/Lava/NS_BPX_Lava_Flow.NS_BPX_Lava_Flow"),
+					TEXT("Fire_SwordTrail")))
 		{
 			AWGFX::Ephemere(AWGFX::NoShadow(UNiagaraFunctionLibrary::SpawnSystemAtLocation(
 				GetWorld(), Lame,
@@ -1047,7 +1069,9 @@ void UAWGFXComponent::OnAttackStarted(float Duration, bool bHeavy, bool bAuthore
 		}
 		if (bHeavy)
 		{
-			if (UNiagaraSystem* Sol = AWGNiagara::FireLava(TEXT("LargeHit_Ground")))
+			if (UNiagaraSystem* Sol = AWGNiagara::PackBurn(
+					TEXT("/Game/VFX/BurnPanthera/Magma/NS_BPX_Magma_Impact.NS_BPX_Magma_Impact"),
+					TEXT("LargeHit_Ground")))
 			{
 				AWGFX::Ephemere(AWGFX::NoShadow(UNiagaraFunctionLibrary::SpawnSystemAtLocation(
 					GetWorld(), Sol,
