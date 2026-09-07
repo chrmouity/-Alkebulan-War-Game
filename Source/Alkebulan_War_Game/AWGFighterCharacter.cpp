@@ -211,7 +211,14 @@ void AAWGFighterCharacter::PlayAnim(UAnimSequenceBase* Anim, bool bLoop, float R
 	}
 	if (CurrentAnim == Anim && bLoop)
 	{
-		return; // already looping this one
+		// Meme clip deja en boucle : on ne le redemarre pas (ca saccaderait),
+		// mais la CADENCE doit suivre — c'est elle qui porte la vitesse reelle
+		// et le sens de lecture quand le combattant recule.
+		if (!FMath::IsNearlyEqual(GetMesh()->GetPlayRate(), Rate, 0.01f))
+		{
+			GetMesh()->SetPlayRate(Rate);
+		}
+		return;
 	}
 	// Un clip d'un AUTRE squelette evalue en bouillie : c'est la cause des
 	// deformations de Meyo observees quand l'IA la joue. On refuse et on
@@ -539,8 +546,25 @@ void AAWGFighterCharacter::UpdateLocomotionAnim()
 		// la course gagne l'urgence ninja des references, sans patinage.
 		const float Ratio = FMath::Clamp(Speed / FMath::Max(Def->RunSpeed, 1.f),
 			0.75f, 1.35f);
+		// LA FOULEE SUIT LA DIRECTION : le combattant reste face a l'adversaire,
+		// donc reculer en jouant la course avant donnait des appuis a l'envers
+		// (signale en jeu le 07/09). En marche arriere on lit le clip A REBOURS,
+		// ce qui replace les appuis dans le bon sens ; de cote, on ralentit
+		// legerement, faute de clip de pas chasse.
+		const float VersAvant = FVector::DotProduct(
+			GetVelocity().GetSafeNormal2D(), GetActorForwardVector());
+		float Sens = 1.f;
+		float Attenuation = 1.f;
+		if (VersAvant < -0.35f)
+		{
+			Sens = -1.f;               // elle recule : la foulee se joue a l'envers
+		}
+		else if (FMath::Abs(VersAvant) <= 0.35f)
+		{
+			Attenuation = 0.8f;        // deplacement lateral : foulee plus courte
+		}
 		PlayAnim(Def->RunAnim ? Def->RunAnim.Get() : Def->IdleAnim.Get(), true,
-			Def->RunPlayRate * Ratio);
+			Def->RunPlayRate * Ratio * Attenuation * Sens);
 	}
 	else
 	{
@@ -556,9 +580,23 @@ void AAWGFighterCharacter::DoMove(const FVector2D& Axis)
 	{
 		return;
 	}
-	// Players move camera-relative; AI moves relative to its facing (toward opponent).
+	// REPERE DU DUEL (convention du genre) : W avance vers l'adversaire, S
+	// recule, A/D tournent autour de lui. Le repere camera precedent donnait
+	// des directions FLOTTANTES — la camera de duel est decalee sur le cote
+	// et suit avec du retard, donc W partait en diagonale et la direction
+	// changeait pendant que la camera se replacait (signale en jeu le 07/09).
+	// Sans adversaire (ecran de test), on retombe sur le repere camera.
 	FRotator Basis = GetActorRotation();
-	if (Camera && Cast<APlayerController>(GetController()))
+	if (Opponent && !Opponent->IsDead())
+	{
+		const FVector VersEnnemi =
+			(Opponent->GetActorLocation() - GetActorLocation()).GetSafeNormal2D();
+		if (!VersEnnemi.IsNearlyZero())
+		{
+			Basis = VersEnnemi.Rotation();
+		}
+	}
+	else if (Camera && Cast<APlayerController>(GetController()))
 	{
 		Basis = FRotator(0.f, Camera->GetComponentRotation().Yaw, 0.f);
 	}

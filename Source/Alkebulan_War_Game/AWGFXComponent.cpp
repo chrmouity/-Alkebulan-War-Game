@@ -1459,7 +1459,19 @@ void UAWGFXComponent::OnHitLanded(const FVector& WorldLocation)
 	// souligne par l'onde SPELLDROP comme dans la version validee de 17h47.
 	// (SD_Shockwave innocente le 10/08 : sa cellule isolee etait contaminee
 	// par le W_Propulsion des esquives de l'IA, confondu ensuite par dump.)
-	if (!FXCoupe(1))
+	// LAVE : son onde vient de SON pack, pas du SPELLDROP gris — l'onde
+	// generique diluait son identite volcanique (constate en jeu le 07/09 :
+	// anneau gris dominant, eclats rouges noyes). AOE_Shockwave mesure plus
+	// LUMINEUX que le decor (0,97 % de noir contre 3,76 % de fond).
+	if (FX.Element == EAWGElement::Lava)
+	{
+		if (!FXCoupe(1))
+		{
+			Jouer(TEXT("/Game/AWG/VFX/NS_AWG_FL_AOE_Shockwave.NS_AWG_FL_AOE_Shockwave"),
+				1.1f, 1.0f);
+		}
+	}
+	else if (!FXCoupe(1))
 	{
 		Jouer(TEXT("/Game/AWG/VFX/NS_AWG_SD_Shockwave.NS_AWG_SD_Shockwave"), 1.0f, 1.0f);
 	}
@@ -1471,6 +1483,9 @@ void UAWGFXComponent::OnHitLanded(const FVector& WorldLocation)
 	if (FX.Element == EAWGElement::Lava)
 	{
 		Jouer(TEXT("/Game/AWG/VFX/NS_AWG_FL_Hit.NS_AWG_FL_Hit"), 1.4f, 1.0f);
+		// et la coulee incandescente qui reste au sol apres le coup
+		Jouer(TEXT("/Game/AWG/VFX/NS_AWG_FL_Impact_Volcanic.NS_AWG_FL_Impact_Volcanic"),
+			1.6f, 0.85f);
 		return;
 	}
 	if (bWater)
