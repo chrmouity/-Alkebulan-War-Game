@@ -108,10 +108,13 @@ def tick(dt):
     fighter.do_fatal_combo()
     # La chaine fatale est le VRAI chemin de jeu : c'est la que StartAttack
     # pose la lame de lave. On la photographie, c'est ce que Chris voit.
-    if not r.get('photo_combat') and now-since>1.5:
-     p=str(out/'combat_reel.png').replace('\\','/')
+    # Une seule image peut tomber ENTRE deux coups : on en prend une serie
+    # etalee sur la sequence, pour ne pas conclure sur un instantane.
+    k=int((now-since)/1.1)
+    if 0<k<=5 and r.get('photo_combat',0)<k:
+     p=str(out/('combat_%d.png'%k)).replace('\\','/')
      unreal.SystemLibrary.execute_console_command(w,'HighResShot 960x540 filename="'+p+'"')
-     r['photo_combat']=True
+     r['photo_combat']=k
     if now-since>7:
      r['health_after']=opponent.get_health_pct()
      d=sorted(r['dt'])

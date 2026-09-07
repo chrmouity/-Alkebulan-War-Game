@@ -1058,7 +1058,7 @@ void UAWGFXComponent::OnAttackStarted(float Duration, bool bHeavy, bool bAuthore
 					TEXT("/Game/FX/NS_BurnPanthera_Magma_Base.NS_BurnPanthera_Magma_Base"),
 					TEXT("Fire_Slash_Large"))
 				: AWGNiagara::PackBurn(
-					TEXT("/Game/VFX/BurnPanthera/Lava/NS_BPX_Lava_Flow.NS_BPX_Lava_Flow"),
+					TEXT("/Game/VFX/BurnPanthera/Lava/NS_BPX_Lava_Jet.NS_BPX_Lava_Jet"),
 					TEXT("Fire_SwordTrail")))
 		{
 			AWGFX::Ephemere(AWGFX::NoShadow(UNiagaraFunctionLibrary::SpawnSystemAtLocation(

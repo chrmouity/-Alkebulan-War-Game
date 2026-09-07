@@ -36,7 +36,12 @@ PLAN = [
      'M_BPX_Magma', 'M_BPX_Fire'),
     (RACINE + '/Fire/NS_BPX_Fire_Burst',   '/Game/AWG/VFX/NS_AWG_FL_Fire_Slash_Large',
      'M_BPX_Fire', 'M_BPX_Fire'),
-    (RACINE + '/Lava/NS_BPX_Lava_Flow',    '/Game/AWG/VFX/NS_AWG_FL_Fire_SwordTrail',
+    # Fire_SwordTrail est ECARTE comme source : mesure du 07/09, ce systeme
+    # ne rend rien une fois pose (1 particule, invisible en capture). On ne
+    # part que de sources PROUVEES visibles. La difference entre le coup
+    # leger et le coup lourd se fait a l'echelle et au materiau, pas en
+    # prenant un emetteur muet.
+    (RACINE + '/Lava/NS_BPX_Lava_Jet',    '/Game/AWG/VFX/NS_AWG_FL_Fire_Slash_Large',
      'M_BPX_Lava', 'M_BPX_Lava'),
     (RACINE + '/Magma/NS_BPX_Magma_Impact', '/Game/AWG/VFX/NS_AWG_FL_LargeHit_Ground',
      'M_BPX_Magma', 'M_BPX_Magma'),
@@ -90,7 +95,13 @@ try:
             continue
         if EAL.does_asset_exist(cible):
             EAL.delete_asset(cible)
+            # Un asset qu'on vient de supprimer reste en memoire et fait
+            # echouer la duplication suivante vers le meme chemin.
+            unreal.SystemLibrary.collect_garbage()
         neuf = EAL.duplicate_asset(source, cible)
+        if not neuf:
+            unreal.SystemLibrary.collect_garbage()
+            neuf = EAL.duplicate_asset(source, cible)
         if not neuf:
             r['systemes'][cible] = {'erreur': 'duplication refusee'}
             continue
