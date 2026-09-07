@@ -36,9 +36,11 @@ try:
 except Exception:
     pass
 
-fichiers = [("ANIM_BP_baselayer_Armature.fbx", "Course"),
-            ("ANIM_BP_baselayer_Armature001.fbx", "Suspension"),
-            ("ANIM_BP_baselayer_Armature002.fbx", "Marche")]
+# clips RE-EXPORTES a la recette du mesh (les anciens ANIM_BP_* dataient de
+# la version qui appliquait la rotation glTF : repere different -> personnage
+# sous le sol et replie).
+fichiers = [("BPANIM_Course.fbx", "Course"),
+            ("BPANIM_Marche.fbx", "Marche")]
 natifs = {}
 for f, joli in fichiers:
     chemin = os.path.join(SRC, f)
