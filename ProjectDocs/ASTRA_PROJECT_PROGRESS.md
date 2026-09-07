@@ -224,3 +224,30 @@ d'environnement `AWG_VITESSE` (0,3 par défaut pour photographier le bon
 instant ; 1,0 pour mesurer à cadence réelle). À 1,0 la fenêtre passe si vite
 que le dump arrive après la fin de l'effet : **le déclencheur de capture
 devra être recalé si l'on mesure à pleine vitesse.**
+
+### Non-régression de la touche C — VÉRIFIÉE 4/4
+
+Le C++ de `StartAttack` ayant été modifié, la règle verrouillée a été
+revérifiée. Verdict final, IA neutralisée, round démarré :
+
+```
+TESTC 1/4 avant-C : 62.0 -> 57.0 : OK
+TESTC 2/4 touche C : esquive prise (etat avant l'esquive = 0)
+TESTC 3/4 pendant C : 57.0 -> 57.0 : OK (i-frames actives)
+TESTC 4/4 apres C : 57.0 -> 52.0 : OK — BUG C CORRIGE
+```
+
+Les deux échecs rencontrés en chemin étaient des **artefacts du harnais**,
+pas des régressions du jeu, et le script les documente pour ne pas les
+repayer :
+
+1. `awg.TestC` envoyé juste après la validation du combattant : l'intro de
+   round désactive les actions, donc l'esquive était refusée alors que
+   l'état était bien Neutral. Il faut laisser le round démarrer (10 s).
+2. L'IA adverse frappait pendant le scénario — sa vie était déjà tombée à
+   23,5 — et un coup non prévu tombait dans la fenêtre d'i-frames. Le test
+   s'inflige lui-même ses coups : l'adversaire doit être neutralisé.
+
+Le message du test dit désormais l'état du combattant au moment du refus,
+ce qui a permis d'écarter immédiatement la piste « encore en hit stun ».
+Script : `Pipeline/burnpanthera/verifier_touche_c.py`.

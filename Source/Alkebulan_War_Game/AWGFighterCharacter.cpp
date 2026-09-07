@@ -1906,10 +1906,15 @@ namespace AWGTest
 				{
 					if (!W.IsValid()) { return; }
 					W->RemplirChakraPourTest();
+					// Un refus d'esquive sans motif ne s'explique pas : on dit
+					// dans quel etat elle etait et ce qu'il lui restait a subir.
+					const EAWGFighterState EtatAvant = W->GetFighterState();
 					W->DoDodge(FVector2D(1.f, 0.f));
-					UE_LOG(LogAWG, Warning, TEXT("TESTC 2/4 touche C : %s"),
+					UE_LOG(LogAWG, Warning,
+						TEXT("TESTC 2/4 touche C : %s (etat avant l'esquive = %d)"),
 						W->GetFighterState() == EAWGFighterState::Dashing
-							? TEXT("esquive prise") : TEXT("ECHEC (esquive refusee)"));
+							? TEXT("esquive prise") : TEXT("ECHEC (esquive refusee)"),
+						static_cast<int32>(EtatAvant));
 				}), 0.6f, false);
 
 				// 3) a 0.75 s : coup PENDANT les i-frames -> doit etre esquive
