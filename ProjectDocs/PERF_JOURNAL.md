@@ -95,3 +95,61 @@ précieux : c'est lui qui donne la stabilité que Chris demande.
 **Protocole confirmé** : après tout changement de configuration, la première
 passe est polluée par la recompilation des shaders (17,6 FPS mesurés, puis
 29,6 à chaud sur la même configuration). **Toujours mesurer la deuxième.**
+
+
+## Mesure de référence corrigée — le jeu autonome
+
+Le mode `-game` plantait à cause du drapeau `-csv` passé en ligne de commande
+(`Assertion failed: GRHIGlobals.IsRHIInitialized`). En lançant la capture
+**après** le chargement (`-ExecCmds="CsvProfile Frames=1200"`) il tourne
+parfaitement. Banc : `Pipeline/perf/banc_autonome.sh`.
+
+L'écart avec l'éditeur est énorme et invalide toutes mes mesures précédentes :
+
+| | En éditeur (PIE) | En jeu autonome |
+|---|---|---|
+| Draw calls | 2 312 | **107** |
+| Triangles / image | 1 940 927 | **38 847** |
+| GPU | 32,8 ms | **26,9 ms** |
+| Fil de jeu | 26,9 ms | **11,6 ms** |
+
+Les 2 312 draw calls et le 1,94 million de triangles étaient **les fenêtres
+de l'éditeur**, pas le jeu.
+
+## Résultats (jeu autonome, régime de combat)
+
+| # | Configuration | FPS moyen | médian | 5 % bas | ms médian | GPU |
+|---|---|---|---|---|---|---|
+| 10 | Référence autonome | 36,9 | 46,4 | 33,9 | 21,5 | 28,0 |
+| 21 | **Passe d'optimisation** | **40,9** | **53,6** | **39,8** | **18,66** | **25,2** |
+
+**La médiane passe 50 FPS (53,6) et les 5 % bas gagnent 6 FPS.** La moyenne
+reste à 40,9 : elle est tirée vers le bas par des pics ponctuels.
+
+### Ce qui a été retiré, vérifié passe par passe
+
+| Passe GPU | Avant | Après | Note |
+|---|---|---|---|
+| FXAA | 2,45 | **0,70** | qualité 1 ; l'anti-aliasing reste actif |
+| RenderVelocities | 1,75 | **0** | ne servait qu'aux réflexions écran |
+| SSAO + SSAOSetup | 1,96 | **0** | |
+| TAA | 0,53 | **0** | tournait alors qu'on est en FXAA |
+| ScreenSpaceReflections | 0,18 | **0** | |
+| RenderAnisotropyPass | 1,02 | **0** | aucun matériau n'en avait besoin |
+| ShadowDepths | 1,28 | **0,38** | 2 cascades, distance 0,6 |
+
+**Total réellement supprimé : ~8 ms de GPU.**
+
+### Deux pièges de méthode, confirmés par la mesure
+
+1. **La première passe après un changement de configuration est fausse**
+   (recompilation des shaders). Toujours mesurer la deuxième : 34,0 puis
+   40,9 FPS sur la même configuration.
+2. **La machine chauffe** : entre deux passes identiques, toutes les passes
+   GPU montent de 10 à 20 %. Un gain n'est fiable que s'il se lit dans la
+   **disparition d'une passe du profil**, pas seulement au chronomètre.
+
+### Résolution interne — écartée par Chris
+
+Testée à 75 % puis 60 % : **refusée**, la perte visuelle ne lui convient pas.
+Le réglage est remis à 100 % et ne doit plus être proposé.
