@@ -196,3 +196,31 @@ dédié, largeur et durée de vie réglées pour un poignet et une cheville),
 en repartant de `M_BP_MagmaRibbon` qui est sain, puis rebrancher les huit
 notifies dessus et refaire la passe de captures. Ne pas retoucher les clips,
 ne pas réimporter, ne pas modifier le pack.
+
+### Mesure décisive ajoutée après coup — `fx.Niagara.DumpComponents`
+
+Le dump en PIE donne le nombre de particules par émetteur. Verdict pendant
+un geste, effet actif et attaché :
+
+```
+Emitter 'Trail'      ExecutionState(Active) NumParticles(1)
+Emitter 'Splashes02' ExecutionState(Active) NumParticles(0)
+Emitter 'Debris'     ExecutionState(Active) NumParticles(0)
+Emitter 'Fire001'    ExecutionState(Active) NumParticles(0)
+```
+
+**Le problème n'est donc ni le matériau, ni l'émissif, ni l'échelle : les
+émetteurs du pack ne crachent presque rien dans ce contexte.** Un ruban avec
+une seule particule ne peut pas dessiner de bande. Cela explique pourquoi
+monter `Chaleur` de 14 à 60 n'a rien changé, et cela ferme définitivement la
+piste « matériau trop sombre ».
+
+Leçon d'outillage : `was_recently_rendered()` renvoyait `True` alors qu'il
+n'y avait rien à voir — il est trompeur seul. `fx.Niagara.DumpComponents`
+est l'outil de vérité.
+
+Le harnais accepte maintenant la cadence de lecture par variable
+d'environnement `AWG_VITESSE` (0,3 par défaut pour photographier le bon
+instant ; 1,0 pour mesurer à cadence réelle). À 1,0 la fenêtre passe si vite
+que le dump arrive après la fin de l'effet : **le déclencheur de capture
+devra être recalé si l'on mesure à pleine vitesse.**

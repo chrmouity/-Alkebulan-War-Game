@@ -4,6 +4,11 @@ from pathlib import Path
 unreal.EditorPythonScripting.set_keep_python_script_alive(True)
 out=Path(unreal.Paths.project_dir()).resolve()/'Saved'/'BurnPantheraMagmaAudit';out.mkdir(exist_ok=True)
 r={'stage':'starting','samples':[]};started=time.monotonic();since=started;selected=False;fighter=None;opponent=None;index=0;last=0;captured=False
+# Le ralenti sert a photographier le bon instant, mais le notify
+# dilate le temps de l'effet avec la cadence : a 0,3 les emetteurs
+# ne crachaient qu'UNE particule (dump Niagara du 07/09). On mesure
+# donc aussi a cadence reelle.
+VITESSE=float(__import__('os').environ.get('AWG_VITESSE','0.3'))
 names=['Poing1','Poing2','Balayage','CoupDeGrace','FrappeMagma1','FrappeMagma2','FrappeMagma3','EruptionFinale']
 les=unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
 def write():(out/'pie.json').write_text(json.dumps(r,indent=2),encoding='utf-8')
@@ -46,7 +51,7 @@ def tick(dt):
   comp=fighter.get_component_by_class(unreal.SkeletalMeshComponent)
   if r['stage']=='clip_start':
    a=unreal.load_asset('/Game/AWG/Diagnostics/BurnPanthera_Kicks_20260907/BPANIM_'+names[index])
-   comp.play_animation(a,False);comp.set_play_rate(.3);since=now;captured=False;r['stage']='clip';r['current']=names[index]
+   comp.play_animation(a,False);comp.set_play_rate(VITESSE);since=now;captured=False;r['stage']='clip';r['current']=names[index]
    return
   if r['stage'] in ['clip','combat']:
    cs=fighter.get_components_by_class(unreal.NiagaraComponent)
