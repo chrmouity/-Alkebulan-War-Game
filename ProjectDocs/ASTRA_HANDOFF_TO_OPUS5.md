@@ -49,3 +49,90 @@ PIE a révélé une échelle Niagara héritée des bones de 100 : 23,03 pour une
 Audit des renderers : le ruban utilise M_SwordTrail_Lava du pack, DefaultLit/Translucent, BaseColor=0 et couleurs emissives 10/20, faibles face à EV12. Variante isolée : /Game/Fighters/BurnPanthera/VFX/M_BP_MagmaLimbTrail (graphe de lave conservé, Unlit/Additive, AWG_EmissionGain=256), /Game/Fighters/BurnPanthera/VFX/NS_BP_MagmaLimbTrail (copie du système, seul renderer de ruban repointé). Pack original inchangé. Huit notifies rebranchés. Contrôle visuel final EN COURS; ne pas déclarer le noir définitivement résolu avant lecture des captures.
 Méthode d'inspection UE Python : ObjectIterator peut exposer des objets sans classe ou des méthodes homonymes incompatibles; protéger chaque itération par try/except. get_objects_with_outer absent de cette version. Les essais échoués n'ont pas modifié les matériaux.
 Chris demande explicitement des commits de toutes les améliorations : créer un commit logique après validation de ce correctif, puis actualiser le hash dans le rapport et le prompt. Ne pas commiter de résultat visuellement cassé comme terminé.
+---
+
+# MISE À JOUR — 7 septembre 2026, commit 2395d5a (Opus 5)
+
+## PROJECT STATUS
+Base vérifiée : `main`, commit **2395d5a** (et non 7d489b3, dépassé).
+Dépôt propre. Compilation Editor Win64 Development : Succeeded.
+
+## COMPLETED WORK (vérifié, pas déclaré)
+Le **carré noir de BurnPanthera est éliminé à la racine** : cause confondue
+par bissection (sprites `M_Fire`/`MI_Fire` du pack, flipbook à fond opaque),
+corrigée structurellement par deux matériaux additifs/unlit qui lui
+appartiennent. Huit captures HighResShot en PIE rendu, aucun noir. Chaîne
+fatale réelle 100 → 43 de vie. Attaches à 0 cm. Détail complet et pièges
+mesurés : `ASTRA_PROJECT_PROGRESS.md`, CHECKPOINT 04.
+
+## CURRENTLY WORKING ON — rien en cours, état stable
+Aucun Blueprint non compilé, aucun asset orphelin, la map se lance.
+
+## NEXT ACTION (précise)
+Écrire à BurnPanthera son **propre système Niagara de traînée de membre** :
+un émetteur ruban dédié, large et court, réglé pour un poignet et une
+cheville, à partir du matériau sain `M_BP_MagmaRibbon`. Puis rebrancher les
+huit notifies `AWG_Magma_Trail` dessus et refaire la passe de captures avec
+`Pipeline/burnpanthera/tester_magma_pie.py`.
+Raison : la traînée actuelle EXISTE mais reste illisible en combat, et
+monter l'émissif de 14 à 60 n'y change presque rien — la limite vient des
+émetteurs du pack (particules petites et clairsemées, ruban autoré pour une
+grande arme). C'est aussi la demande explicite de Chris : des packs propres
+à chaque personnage plutôt que des copies de packs rapiécées.
+
+## IMPORTANT ASSETS (ajouts de ce checkpoint)
+- `/Game/Fighters/BurnPanthera/VFX/M_BP_MagmaRibbon` — additif/unlit, sain
+- `/Game/Fighters/BurnPanthera/VFX/M_BP_MagmaEmber` — additif/unlit, SubUV
+- `/Game/Fighters/BurnPanthera/VFX/NS_BP_MagmaLimbTrail` — 7 renderers câblés
+- `Pipeline/burnpanthera/` — 6 scripts reproductibles (voir CHECKPOINT 04)
+- Preuves : `Saved/BurnPantheraMagmaAudit/` (captures, JSON, sauvegardes)
+
+## DO NOT BREAK — ajouts
+- **Ne jamais créer un matériau Niagara sans ses drapeaux d'usage**
+  (`bUsedWithNiagaraRibbons` / `Sprites`) : sans eux il est invisible, et
+  Unreal les pose en jeu sans les enregistrer.
+- **Tout effet attaché à un os hérite de l'échelle de l'os** : facteur
+  mesuré **104,69** sur son squelette. Diviser toute échelle de notify.
+- Ne pas écrire hors de `/Game/Fighters/BurnPanthera/VFX/` : le pack
+  FIRE AND LAVA doit rester intact (garde-fou dans les scripts).
+- Plus les règles déjà listées : Meyo, Panthère, arène, caméra, dégâts,
+  réactions, touche C, EV 12.
+
+## KNOWN BUGS
+- **OPEN, priorité 1** : traînée magma illisible en combat (voir ci-dessus).
+- **OPEN** : pas d'effet d'impact propre à ces coups, pas de résidu au sol.
+- **UNTESTED** : FPS et performance sur ce checkpoint ; validation de Chris.
+
+## OPUS 5 RESUME PROMPT (remplace le précédent)
+
+> Tu prends le relais sur mon projet Unreal Engine 5.7 Alkebulan War Game.
+> Ne recommence rien depuis zéro. Avant toute modification, lis
+> `ProjectDocs/ASTRA_PROJECT_PROGRESS.md` (surtout le CHECKPOINT 04) et
+> `ProjectDocs/ASTRA_HANDOFF_TO_OPUS5.md`, puis
+> `Pipeline/burnpanthera/PASSATION_ASTRA6.md`. Le dernier checkpoint vérifié
+> est **2395d5a**, pas 7d489b3 ni 169216f.
+>
+> État réel : BurnPanthera est intégrée, texturée, riggée sur son propre
+> squelette, avec neuf clips écrits à la main et câblés. Le carré noir de ses
+> effets est éliminé à la racine et vérifié sur huit captures. Sa traînée
+> magma existe mais **reste illisible en combat** : c'est la tâche en cours.
+>
+> Ta prochaine action : lui écrire son PROPRE système Niagara de traînée de
+> membre (émetteur ruban dédié, réglé pour un poignet et une cheville), à
+> partir du matériau sain `M_BP_MagmaRibbon`, puis rebrancher les huit
+> notifies `AWG_Magma_Trail` et refaire la passe de captures avec
+> `Pipeline/burnpanthera/tester_magma_pie.py`. Ne réimporte pas les clips,
+> ne modifie pas le pack FIRE AND LAVA.
+>
+> Contraintes : respecte DO NOT BREAK (touche C, EV 12, Meyo, Panthère,
+> arène, caméra, dégâts, réactions). Pouvoirs de BurnPanthera : uniquement
+> FIRE AND LAVA et Lava Materials 10, jamais MAGIC WATER, aucun placeholder
+> géométrique. Sauvegarde avant mutation. Méthode :
+> AUDIT → PLAN → IMPLEMENT → COMPILE → TEST IN PIE → VISUAL REVIEW → FIX →
+> PERFORMANCE CHECK → DOCUMENT → NEXT TASK.
+>
+> **Mesure avant d'affirmer.** Ne déclare rien terminé sans capture à
+> l'appui, et distingue toujours : appliqué et testé / appliqué non testé /
+> hypothèse / reste à faire. Mets à jour ces deux documents à chaque
+> diagnostic ou modification significative, et commite chaque amélioration
+> avec un message qui explique la cause trouvée, pas seulement le geste.

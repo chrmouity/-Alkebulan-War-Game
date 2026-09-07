@@ -76,3 +76,123 @@ PIE a révélé une échelle Niagara héritée des bones de 100 : 23,03 pour une
 Audit des renderers : le ruban utilise M_SwordTrail_Lava du pack, DefaultLit/Translucent, BaseColor=0 et couleurs emissives 10/20, faibles face à EV12. Variante isolée : /Game/Fighters/BurnPanthera/VFX/M_BP_MagmaLimbTrail (graphe de lave conservé, Unlit/Additive, AWG_EmissionGain=256), /Game/Fighters/BurnPanthera/VFX/NS_BP_MagmaLimbTrail (copie du système, seul renderer de ruban repointé). Pack original inchangé. Huit notifies rebranchés. Contrôle visuel final EN COURS; ne pas déclarer le noir définitivement résolu avant lecture des captures.
 Méthode d'inspection UE Python : ObjectIterator peut exposer des objets sans classe ou des méthodes homonymes incompatibles; protéger chaque itération par try/except. get_objects_with_outer absent de cette version. Les essais échoués n'ont pas modifié les matériaux.
 Chris demande explicitement des commits de toutes les améliorations : créer un commit logique après validation de ce correctif, puis actualiser le hash dans le rapport et le prompt. Ne pas commiter de résultat visuellement cassé comme terminé.
+
+## CHECKPOINT 04 — Carré noir éliminé à la racine (Opus 5, 7 septembre 2026, commit 2395d5a)
+
+### Ce qui est ACQUIS ET VÉRIFIÉ
+
+**Le carré noir n'existe plus.** Huit captures HighResShot en PIE rendu, sur
+les huit gestes, aucun artefact noir. Cause confondue par bissection renderer
+par renderer sur huit passes PIE — pas contournée.
+
+**Cause réelle :** les sprites `M_Fire` / `MI_Fire` du pack FIRE AND LAVA.
+Ils sont masqués, mais leur flipbook `T_Explosion` a un **fond opaque** que
+le masque ne coupe plus en 5.7 : on obtient un quadrilatère noir d'un mètre.
+Ce n'était NI le ruban (déjà additif depuis la variante du checkpoint 03),
+NI l'exposition, NI les débris. Même famille de panne que `MW_Hit`, écarté
+des impacts en août.
+
+Le carré était invisible tant que l'échelle du notify valait 0,23 ; il est
+apparu en grand dès l'échelle corrigée. **Le checkpoint 03 ne l'avait donc
+pas résolu, il l'avait rendu trop petit pour être vu.**
+
+**Correction, structurelle et non un réglage :** tous ses renderers passent
+sur deux matériaux **ADDITIFS et UNLIT** écrits pour elle. En additif le
+résultat est fond + source : un pixel noir ajoute zéro, donc le fond opaque
+du flipbook devient inoffensif au lieu d'être un carré noir — et les textures
+de lave du pack autorisé restent utilisables. Un tel matériau **ne peut pas**
+noircir l'image.
+
+| Asset | Rôle |
+|---|---|
+| `/Game/Fighters/BurnPanthera/VFX/M_BP_MagmaRibbon` | traînée du membre, texture `T_Lava_02_EmBCHeigth` |
+| `/Game/Fighters/BurnPanthera/VFX/M_BP_MagmaEmber` | braises et éclats, `T_Explosion` échantillonné en SubUV |
+| `/Game/Fighters/BurnPanthera/VFX/NS_BP_MagmaLimbTrail` | ses 7 renderers repointés sur ces deux matériaux |
+
+Le pack d'origine est **intact** : le script porte un garde-fou qui refuse
+d'écrire hors de `/Game/Fighters/BurnPanthera/VFX/`.
+
+### Deux pièges mesurés, à ne pas repayer
+
+1. **Un matériau neuf n'est autorisé pour AUCUN type de rendu.** Sans
+   `bUsedWithNiagaraRibbons` / `bUsedWithNiagaraSprites` il est simplement
+   **invisible**. Le journal PIE le dit mot pour mot :
+   `Material ... needed to have new flag set bUsedWithNiagaraRibbons !`
+   Unreal les pose à la volée en jeu mais **ne les enregistre pas** : la
+   panne revient à chaque lancement. Ce défaut a invalidé un test
+   « émissif constant » intermédiaire — méfiance avec les tests négatifs.
+2. **Un effet attaché à un os hérite de l'échelle de l'os.** Facteur mesuré
+   ici : **104,69** (relevé PIE 0,230318 pour un notify à 0,0022). Toute
+   échelle de notify doit être divisée par ce facteur.
+
+### C++ (compilé, Editor Win64 Development, Succeeded)
+
+- `StartAttack` n'envoie plus la lame de lave posée devant elle quand
+  l'animation porte sa propre traînée (évite le doublon).
+- **Garde nulle ajoutée sur `Attack.Anim`** : le test du checkpoint 03
+  déréférençait un pointeur potentiellement nul (attaque sans clip).
+- Les impacts restent pilotés par `UpdateAttack` / `OnHitLanded` : traînée
+  de geste et impact confirmé restent deux choses distinctes.
+
+### TEST RESULTS
+
+| Scénario | Résultat |
+|---|---|
+| 8 gestes, PIE rendu D3D11, HighResShot | **PASS** — aucun noir |
+| Chaîne fatale réelle | **PASS** — vie adverse 100 → 43, 4 impacts |
+| Attache aux sockets | **PASS** — erreur 0 cm sur les 4 sockets |
+| Échelles de rendu | **PASS** — conformes aux cibles |
+| Lisibilité de la traînée | **ÉCHEC** — voir ci-dessous |
+
+### KNOWN ISSUES — ce qui reste OUVERT
+
+- **OPEN / PRIORITÉ 1 — la traînée magma est trop discrète pour se lire en
+  combat.** Elle existe (lueur chaude autour du membre et sur le sable,
+  visible sur `magma_FrappeMagma1.png`), mais on est très loin de Storm 4.
+  Monter `Chaleur` de 14 à 60 n'a presque rien changé : le facteur limitant
+  n'est pas l'émissif, ce sont les **émetteurs du pack eux-mêmes**, dont les
+  particules sont petites et clairsemées, et dont le ruban est autoré pour
+  le balayage d'une grande arme, pas pour un poignet.
+  **Hypothèse retenue (NON TESTÉE) :** il faut lui écrire son PROPRE système
+  Niagara — un émetteur ruban dédié, large, suivant le socket — au lieu de
+  rapiécer une copie du pack. C'est d'ailleurs la demande explicite de Chris
+  (« nos propres packs personnalisés par personnage »). Cela demande de
+  l'édition Niagara interactive, que Python ne couvre pas bien.
+- **OPEN** — aucun effet d'impact magma propre à ces coups (le contact
+  utilise encore les impacts génériques Lava).
+- **OPEN** — pas de résidu au sol, pas de decal de brûlure.
+- **UNTESTED** — performance, FPS : aucune mesure prise sur ce checkpoint.
+- **UNTESTED** — validation manette en main par Chris.
+
+### Méthode d'inspection — leçons
+
+- `ObjectIterator` est **non déterministe** : il a rendu 5 puis 7 renderers
+  pour le même système. Ne jamais faire d'assertion sur un nombre exact.
+- `emitter_handles` n'est pas exposé sur `NiagaraSystem` dans cette version ;
+  passer par `ObjectIterator` filtré sur `RendererProperties`.
+- `Notifies` est protégé sur `AnimSequence` : utiliser
+  `AnimationLibrary.get_animation_notify_events`.
+- Un processus `UnrealEditor` zombie (0 Mo, sans fenêtre, `taskkill` refusé)
+  verrouille le DLL et bloque l'édition de liens. **Renommer le DLL
+  verrouillé** débloque la compilation.
+- Bash mange `\t` et `\r` dans les chemins Windows passés à Unreal
+  (`\tester_...` devient une tabulation) : **toujours des slashes**.
+
+### Scripts (tous versionnés sous `Pipeline/burnpanthera/`)
+
+| Script | Rôle |
+|---|---|
+| `creer_materiau_magma.py` | fabrique les deux matériaux additifs et les câble |
+| `regler_echelle_magma.py` | échelle des notifies, facteur d'os mesuré |
+| `corriger_noir_magma.py` | repointage ciblé des renderers éclairés |
+| `tester_magma_pie.py` | PIE rendu : attaches, échelles, visibilité, captures |
+| `banc_magma.py` | banc isolé : le système seul, échelle 1, face caméra |
+| `auditer_magma.py`, `integrer_magma.py` | audit et pose des notifies (Astra) |
+
+### Prochaine action exacte
+
+Écrire son propre système Niagara de traînée de membre (émetteur ruban
+dédié, largeur et durée de vie réglées pour un poignet et une cheville),
+en repartant de `M_BP_MagmaRibbon` qui est sain, puis rebrancher les huit
+notifies dessus et refaire la passe de captures. Ne pas retoucher les clips,
+ne pas réimporter, ne pas modifier le pack.
