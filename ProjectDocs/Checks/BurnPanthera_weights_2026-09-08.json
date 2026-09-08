@@ -1,0 +1,88 @@
+[
+  {
+    "source": "C:\\Dev\\Unreal Projects\\Alkebulan_War_Game\\Pipeline\\burnpanthera\\officiel\\SK_BurnPantheraV4.fbx",
+    "bone_count": 24,
+    "meshes": [
+      {
+        "name": "BurnPanthera",
+        "vertices": 74689,
+        "polygons": 149998,
+        "head_above_0001": 38919,
+        "head_above_025": 38566,
+        "head_above_050": 38318,
+        "head_dominant": 38464,
+        "head_weight_sum": 38242.31677791663,
+        "unweighted": 0,
+        "weight_sum_error_max": 2.086162567138672e-07,
+        "head_dominant_bounds_world": {
+          "min": [
+            -0.13445787131786346,
+            -0.20449590682983398,
+            1.0760669708251953
+          ],
+          "max": [
+            0.2369890660047531,
+            0.28703901171684265,
+            1.7001934051513672
+          ]
+        },
+        "head_weight_mean_all_vertices": 0.5120207363589904
+      }
+    ],
+    "head_rest_world": [
+      0.0036390817258507013,
+      -0.1027257889509201,
+      1.438995361328125
+    ]
+  },
+  {
+    "source": "C:\\Dev\\Unreal Projects\\Alkebulan_War_Game\\Pipeline\\burnpanthera\\meshy16\\Meshy_AI_biped\\Meshy_AI_biped_Character_output.glb",
+    "bone_count": 24,
+    "meshes": [
+      {
+        "name": "char1",
+        "vertices": 615025,
+        "polygons": 999853,
+        "head_above_0001": 328646,
+        "head_above_025": 325713,
+        "head_above_050": 323646,
+        "head_dominant": 324859,
+        "head_weight_sum": 323107.5711522288,
+        "unweighted": 0,
+        "weight_sum_error_max": 1.4319084584712982e-07,
+        "head_dominant_bounds_world": {
+          "min": [
+            -0.1344424933195114,
+            -0.20456992089748383,
+            1.0760700702667236
+          ],
+          "max": [
+            0.23695281147956848,
+            0.28715524077415466,
+            1.7000004053115845
+          ]
+        },
+        "head_weight_mean_all_vertices": 0.5253568085073432
+      },
+      {
+        "name": "Icosphere",
+        "vertices": 42,
+        "polygons": 80,
+        "head_above_0001": 0,
+        "head_above_025": 0,
+        "head_above_050": 0,
+        "head_dominant": 0,
+        "head_weight_sum": 0.0,
+        "unweighted": 42,
+        "weight_sum_error_max": 0.0,
+        "head_dominant_bounds_world": null,
+        "head_weight_mean_all_vertices": 0.0
+      }
+    ],
+    "head_rest_world": [
+      0.003639085218310356,
+      -0.10272609442472458,
+      1.4389948844909668
+    ]
+  }
+]
