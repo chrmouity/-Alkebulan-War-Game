@@ -5,6 +5,23 @@ Accès confirmés en début de session : projet local, Git, web, ECABridge MCP (
 
 ---
 
+## DÉCOUVERTE CRITIQUE (Phase 2) — le PIE tournait à 3 FPS
+
+`get_performance_stats` donnait ~3 FPS / 333 ms partout, y compris en plein combat, sur une
+scène triviale (27 795 triangles, 7 draw calls). Cause : préférence éditeur
+**`EditorPerformanceSettings.bThrottleCPUWhenNotForeground` = True** — l'éditeur bride
+volontairement le thread principal (donc le tick du monde PIE) quand sa fenêtre n'a pas le focus,
+ce qui est TOUJOURS le cas quand on pilote uniquement par ECABridge/MCP sans jamais cliquer dans
+la fenêtre. Corrigé via Python (`s.set_editor_property("bThrottleCPUWhenNotForeground", False)`)
+→ **passage a 42,5 FPS / 23,5 ms** immédiatement. C'est un réglage utilisateur (pas un asset
+projet), donc rien à committer, mais **toute session future pilotée par ECABridge doit refaire ce
+réglage en tout début de test PIE**, sinon les fenêtres de frappe courtes (4-6 frames) sont
+sautées par un DeltaTime énorme et TOUT looks comme un bug de combat qui n'en est pas un — c'est
+très probablement ce qui a fait échouer une partie de mes premiers tests de vérification cette
+session avant que je ne le détecte.
+
+---
+
 ## État initial (audit)
 
 Le projet est **beaucoup plus avancé** que « prototype avec assets IA ». Système de combat C++
@@ -82,20 +99,42 @@ Confirmé via Python/ECABridge sur l'éditeur déjà ouvert :
 - **Hypothèse clash testée et éliminée** : ajout d'un log dans la branche de clash
   (`OnClash`/`UpdateAttack`) — zéro occurrence sur toute la session de test. Les tentatives de
   BurnPanthera ne se résolvent pas non plus en clash silencieux.
-- Reste non confirmé formellement : un atterrissage de coup complet et reproductible en conditions
-  de duel équitable (mon test manuel via Python n'a piloté BurnPanthera que passivement/en
-  esquive isolée, sans jeu défensif complet, et un round de test a dérivé sur 11 minutes réelles
-  à cause du pilotage manuel — pas représentatif d'un vrai `-AutoDuel`).
+### Phase 2 — chaînes L/Y complétées + vérification live réussie
 
-### Prochaine étape immédiate (avant toute nouvelle feature)
-Relancer la mesure **sanctionnée par le projet** : le run headless documenté dans
-`BLOCAGE_POUR_LOVABLE.md` (`-game -AutoDuel ... -ini:...Player1DefPath=...BurnPanthera`), avec le
-driver corrigé (fix #1) et les lignes `DT_Attacks` ajoutées (fix #2), puis compter
-`PORTEE AWGFighterCharacter_0` et `IMPACT element=3` dans le journal. Attendu : > 0 sur les deux,
-là où c'était 0 avant. **Ne pas lancer ce test tant que la RAM libre est sous ~4-5 Go** (2,7 Go
-libres mesurés cette session) — attendre que l'éditeur ou d'autres applications libèrent de la
-mémoire, ou fermer l'éditeur proprement d'abord (avec l'accord de Chris, pas de destruction de
-travail en cours).
+Après avoir corrigé le throttle CPU (voir plus haut), refait le test en PIE avec le monde qui
+tourne enfin a vitesse normale (42,5 FPS). Résultat, log a l'appui :
+
+```
+PORTEE AWGFighterCharacter_2 : dist 196 / portee 240 | face 0.99 | membre 111 -> contact
+[HIT] Attacker=AWGFighterCharacter_2 Victim=AWGFighterCharacter_3 RawDamage=7.0 FinalDamage=1.1
+      HealthBefore=100.0 HealthAfter=98.9 State=Block HitStun=0.30 Reaction=Light
+```
+
+**BurnPanthera porte des coups.** Le bug documenté dans `BLOCAGE_POUR_LOVABLE.md` est résolu et
+confirmé EN JEU, pas seulement par lecture de code. Vérifié dans la foulée :
+- **Garde** : dégât réduit 7.0 → 1.1 quand la victime bloque (cohérent avec le facteur x0.15 du
+  code). Fonctionne.
+- **Knockback** : position de l'adversaire mesurée entre trois coups successifs —
+  déplacement net a chaque impact (ex. (-504,2) → (-94,82) → (-106,-338) pendant une série
+  subie). Fonctionne.
+- **HitStun / transitions d'état** : les logs `[HIT]` montrent `State=Neutral`, `State=Attack`,
+  `State=HitStun` selon le moment exact de l'impact — les trois états s'enchaînent correctement.
+- **Combo tracking** : `combo_hits` passe de 0 a 1 apres un premier coup porté.
+- Étendu le même correctif (frame data `DT_Attacks`) aux deux chaînes universelles restantes de
+  BurnPanthera : **`BurnPanthera_L1..L4`** (PowerCombo : BondAvant/Balayage/FrappeMagma2/
+  EruptionFinale) et **`BurnPanthera_Y1..Y4`** (FatalCombo : Poing1/Poing2/Balayage/CoupDeGrace).
+  Les 12 lignes (G+L+Y) couvrent maintenant l'intégralité de son moveset universel. Frame data
+  dérivée de la longueur réelle de chaque clip (`SequenceLength`), alignée sur le rythme
+  Meyo/Panthère (5-9 frames de startup selon le poids du coup).
+- **Non isolé formellement** : les cancels (`CancelFrame` / fenêtre de combo) — observés
+  indirectement via `combo_hits` qui progresse, mais pas testé coup par coup avec chronométrage.
+  A vérifier plus finement si un doute apparaît en jeu.
+- Note en passant : dans un des rounds de test, l'IA adverse a enchainé une série complète
+  (Light/Medium/Heavy) sans que BurnPanthera — pilotée en pur attaquant, sans esquive ni garde de
+  ma part — ne trouve d'ouverture. Ce n'est PAS un bug (le système a correctement logué "TROP
+  LOIN" quand elle tentait de riposter hors de portée après avoir été repoussée) : c'est le
+  comportement attendu d'un combattant qui ne se défend jamais face à une IA qui presse. A garder
+  en tête pour le calibrage de la difficulté, pas pour une correction de code.
 
 ---
 
@@ -107,26 +146,38 @@ travail en cours).
 - `Source/Alkebulan_War_Game/AWGFighterCharacter.cpp` — ajout d'un log `CLASH` permanent (léger,
   utile pour le suivi futur) dans `UpdateAttack`. Les traces de diagnostic temporaires
   (`STARTCHAIN`) ajoutées puis retirées dans la même session.
-- `/Game/Data/DT_Attacks` (DataTable) — 4 lignes ajoutées : `BurnPanthera_G1/G2/G3/G4`.
+- `/Game/Data/DT_Attacks` (DataTable) — 12 lignes ajoutées au total :
+  `BurnPanthera_G1..G4`, `BurnPanthera_L1..L4`, `BurnPanthera_Y1..Y4`.
 
 ## Assets modifiés
 
-- `/Game/Data/DT_Attacks` : +4 lignes (additif seulement, rien retiré ni modifié sur les lignes
+- `/Game/Data/DT_Attacks` : +12 lignes (additif seulement, rien retiré ni modifié sur les lignes
   Meyo/Panthère existantes).
+
+## Réglage éditeur (non versionné, à refaire chaque session de test)
+
+- `EditorPerformanceSettings.bThrottleCPUWhenNotForeground` mis à `False` pour cette session.
+  C'est une préférence utilisateur locale (pas un fichier projet), donc rien à committer, mais
+  **capital de le refaire à chaque nouvelle session ECABridge** avant tout test PIE chronométré.
 
 ## Tests effectués
 
 - Compilation Live Coding x4 (toutes réussies, zéro erreur/warning C).
-- PIE manuel via ECABridge/Python : confirmation de select→intro→fighting, confirmation de
-  `StartChain`/`StartAttack`/`ApplyRowOverride` fonctionnels post-fix, élimination de l'hypothèse
-  clash, élimination de l'hypothèse `ComboChain` vide (fausse piste du doc de blocage original).
-- **Non fait** : run `-AutoDuel` headless complet post-fix (bloqué par RAM libre insuffisante
-  pour lancer un second processus Unreal en toute sécurité — 2,7 Go libres sur 16 Go).
+- PIE manuel via ECABridge/Python : confirmation de select→intro→fighting,
+  `StartChain`/`StartAttack`/`ApplyRowOverride` fonctionnels, élimination de l'hypothèse clash,
+  élimination de l'hypothèse `ComboChain` vide (fausse piste du doc de blocage original).
+- **Après correction du throttle** : coup porté et confirmé en jeu (contact + `[HIT]` +
+  réduction de dégâts en garde + knockback mesuré + transitions d'état correctes).
+- **Non fait** : run `-AutoDuel` headless (RAM insuffisante — reporté a une session avec plus de
+  RAM libre, décision de Chris).
 
 ## FPS avant / après
 
-Non mesuré en conditions de jeu réelles cette session (seule une mesure d'éditeur au repos a été
-prise, non représentative — voir problème #5). Profiling PIE/headless à faire en Phase 10.
+- **Avant correctif throttle** : ~3 FPS / 333 ms (éditeur bridé car hors focus — pas une mesure
+  de jeu réelle, un artefact de préférence éditeur).
+- **Après correctif throttle** : ~42,5 FPS / 23,5 ms, même scène (27 795 triangles, 7 draw
+  calls). Aucune optimisation de contenu nécessaire pour ce chiffre — c'était uniquement le
+  throttle. Un vrai profil de contenu (Niagara, matériaux, foliage) reste à faire en Phase 10.
 
 ## Bugs restants
 
