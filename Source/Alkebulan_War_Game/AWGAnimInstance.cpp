@@ -1,10 +1,14 @@
 #include "AWGAnimInstance.h"
 
+#include "Alkebulan_War_Game.h"
 #include "Animation/AnimSequenceBase.h"
 #include "Animation/BlendSpace.h"
 #include "Animation/AnimationPoseData.h"
 #include "Animation/AnimationAsset.h"
+#include "Animation/AnimNotifies/AnimNotify.h"
+#include "Animation/AnimNotifies/AnimNotifyState.h"
 #include "AnimationRuntime.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
 
@@ -482,6 +486,90 @@ void UAWGAnimInstance::ReglerCadence(float Cadence)
 	Entrant.Cadence = Cadence;
 }
 
+void UAWGAnimInstance::FermerNotifiesOuverts()
+{
+	USkeletalMeshComponent* Mesh = GetSkelMeshComponent();
+	for (UAnimNotifyState* Etat : NotifiesOuverts)
+	{
+		if (Etat && Mesh)
+		{
+			FAnimNotifyEventReference Ref;
+			Etat->NotifyEnd(Mesh, ClipNotifiesPrecedent, Ref);
+		}
+	}
+	NotifiesOuverts.Reset();
+}
+
+void UAWGAnimInstance::DeclencherNotifies()
+{
+	USkeletalMeshComponent* Mesh = GetSkelMeshComponent();
+	if (!Mesh)
+	{
+		return;
+	}
+
+	UAnimSequenceBase* Clip = Entrant.Clip;
+	if (Clip != ClipNotifiesPrecedent)
+	{
+		// Le clip a change : on referme ce qui tournait sur l'ancien avant
+		// d'ouvrir sur le nouveau, sinon une trainee reste orpheline en jeu
+		// (visible en garde ou apres un coup annule).
+		FermerNotifiesOuverts();
+		TempsNotifiesPrecedent = 0.f;
+		ClipNotifiesPrecedent = Clip;
+	}
+	if (!Clip)
+	{
+		return;
+	}
+
+	const float Avant = TempsNotifiesPrecedent;
+	const float Apres = Entrant.Temps;
+	if (Apres < Avant)
+	{
+		// Bouclage (locomotion jouee a l'envers) ou reprise du meme clip a
+		// zero (coup rejoue) : on referme proprement plutot que de deviner
+		// un parcours a l'envers que ce fil ne gere pas.
+		FermerNotifiesOuverts();
+		TempsNotifiesPrecedent = Apres;
+		return;
+	}
+
+	for (const FAnimNotifyEvent& Evt : Clip->Notifies)
+	{
+		const float Debut = Evt.GetTriggerTime();
+		FAnimNotifyEventReference Ref;
+		if (UAnimNotifyState* EtatNotify = Evt.NotifyStateClass)
+		{
+			const float Fin = Debut + Evt.GetDuration();
+			const bool bDoitEtreOuvert = (Apres >= Debut && Apres < Fin);
+			const bool bDejaOuvert = NotifiesOuverts.Contains(EtatNotify);
+			if (bDoitEtreOuvert && !bDejaOuvert)
+			{
+				EtatNotify->NotifyBegin(Mesh, Clip, Fin - Debut, Ref);
+				NotifiesOuverts.Add(EtatNotify);
+			}
+			else if (bDoitEtreOuvert && bDejaOuvert)
+			{
+				EtatNotify->NotifyTick(Mesh, Clip, Apres - Avant, Ref);
+			}
+			else if (!bDoitEtreOuvert && bDejaOuvert)
+			{
+				EtatNotify->NotifyEnd(Mesh, Clip, Ref);
+				NotifiesOuverts.Remove(EtatNotify);
+			}
+		}
+		else if (UAnimNotify* NotifSimple = Evt.Notify)
+		{
+			if (Avant < Debut && Apres >= Debut)
+			{
+				NotifSimple->Notify(Mesh, Clip, Ref);
+			}
+		}
+	}
+	TempsNotifiesPrecedent = Apres;
+}
+
 void UAWGAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 {
 	Super::NativeUpdateAnimation(DeltaSeconds);
@@ -490,6 +578,7 @@ void UAWGAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 	// le jeu puisse lire la position du clip (fenetres de coup, notifies).
 	Entrant.Avancer(DeltaSeconds);
 	Sortant.Avancer(DeltaSeconds);
+	DeclencherNotifies();
 	if (!bLocomotion && Fondu < 1.f && FonduDuree > KINDA_SMALL_NUMBER)
 	{
 		Fondu = FMath::Min(1.f, Fondu + DeltaSeconds / FonduDuree);

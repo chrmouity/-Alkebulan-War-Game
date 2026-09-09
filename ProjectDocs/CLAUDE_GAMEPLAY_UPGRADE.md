@@ -52,9 +52,9 @@ absolue avant toute autre amélioration.
    que si `GetFighterState() == Neutral`, à un rythme de 0,4 s.
 3. **BurnPanthera n'a que 3 des 4 chaînes couvertes par la table** — PowerCombo (L1-L4) et
    FatalCombo (Y1-Y4) tournent encore en fallback legacy. Même correctif que #1 à appliquer.
-4. **FX.ApparitionMesh / ProjectileMesh / CoilMesh / BurstMesh tous `None` pour BurnPanthera** —
-   son Power1 (`bLaunchesApparition=true`) n'a pas de mesh d'apparition. Meyo a ses meshes
-   riggés (dragon d'eau) ; BurnPanthera n'a pas l'équivalent lave/magma.
+4. **[FAUSSE PISTE — voir Phase 4]** `FX.ApparitionMesh/ProjectileMesh` vides pour BurnPanthera
+   ne sont PAS un manque : `AWGUltimateBeast.cpp`/`AWGProjectile.cpp` choisissent déjà un
+   Niagara par élément (100 % Niagara, règle du projet). Rien à corriger sur ce point précis.
 5. **Performance non mesurée en conditions réelles** — `get_performance_stats` à l'éditeur au
    repos donne ~3 FPS / 333 ms (artefact d'éditeur inactif, pas une mesure de jeu). Aucun profil
    PIE propre n'existe encore avec le hardware réel (Iris Xe, D3D11/SM5, EV12 verrouillé).
@@ -64,9 +64,8 @@ absolue avant toute autre amélioration.
 7. **Skeleton mismatch cosmétique** : `SK_BurnPantheraV6_corps` référence encore
    `SK_BurnPantheraV4_Skeleton` (nom V4, squelette réellement à jour à 91 os). Pas bloquant mais
    source de confusion pour la suite (V4/V5/V6 coexistent dans `/Game/Fighters/`).
-8. **BurnPanthera n'a pas de Control Rig actif confirmé** (`CR_BurnPantheraV2` existe mais son
-   branchement IK jambe gauche restait « en attente » selon `PASSATION` du 09/09) — non
-   ré-audité cette session, prochaine étape Phase 4.
+8. **[FAUSSE PISTE — voir Phase 4]** `CR_BurnPantheraV2` a été ré-audité en Phase 4 : IK complet
+   et symétrique sur les 4 membres, déjà câblé. La passation du 09/09 était obsolète.
 9. **Assets dupliqués / diagnostics non nettoyés** : dossiers `BurnPanthera_Kicks_20260907`,
    `BurnPanthera_V4_20260907`, `BurnPanthera_Reactions_20260907`, `MeyoV2` à `MeyoV6` coexistent.
    Fonctionnel mais alourdit le projet (Nanite/PCG hors de propos ici — juste de l'hygiène).
@@ -256,13 +255,10 @@ avant d'attaquer le rig/l'anim en profondeur.
   n'est pas une simple lacune, c'est un mesh manifestement mal assigné. À corriger en Phase 6
   avec un vrai mesh de vent/tourbillon, pas seulement retirer la référence fausse.
 
-## Bugs restants
+## Bugs restants (à cette étape de la Phase 2 — voir Phase 4 pour l'état à jour du rig)
 
-Voir « Top 10 » plus haut, points 3 (partiellement traité), 4, 6, 8, 9, 10.
+Voir « Top 10 » plus haut, points 3 (partiellement traité), 6, 9, 10.
 Nouveaux, trouvés cette session :
-- FX.BurstMesh de Panthère = mesh d'eau sur un personnage de vent (voir ci-dessus).
-- Meyo et Panthère n'ont aucun Control Rig.
-- Squelette de Panthère : 41 os seulement, sans doigts — le moins abouti des trois.
 - Vérification live de Meyo non concluante (voir ci-dessus) — à refaire en playtest manuel.
 
 ---
@@ -393,23 +389,111 @@ fichier précis. Contournement fiable : `unreal.EditorLoadingAndSavingUtils.save
 True)` avec le package obtenu via `obj.get_outermost()`, qui a fonctionné immédiatement. À
 utiliser si `save_asset` échoue silencieusement sur un asset qui s'édite normalement par ailleurs.
 
-## Bugs restants
+## État consolidé en sortie de Phase 4 (remplace les listes de bugs des phases précédentes)
 
-Voir « Top 10 » plus haut. Nouveaux, trouvés en Phase 4 :
-- Vérification live de Meyo (chaînes L/Y) toujours non concluante — playtest manuel nécessaire.
-- Panthère : squelette sans doigts individuels — pipeline Blender identifié et prêt, pas exécuté.
-- Panthère : Control Rig à faire une fois le squelette à doigts disponible.
+**Résolu / confirmé sain, ne pas ré-ouvrir sans nouvelle mesure :**
+- BurnPanthera : combat (G/L/Y complètes), Control Rig (IK 4 membres, déjà complet).
+- Meyo : combat (G/L/Y complètes, mécanisme confirmé via BurnPanthera) ; Control Rig créé
+  (`CR_Meyo`, FK+IK 4 membres).
+- Panthère : combat (G/L/Y complètes) ; bug de précision par membre corrigé ; `FX.BurstMesh`
+  corrigé (eau→vent).
+- Throttle éditeur : réglé pour cette session (à refaire à chaque nouvelle session).
+
+**Reste réellement ouvert :**
+- Vérification live de Meyo (chaînes L/Y) en conditions de duel justes — playtest manuel requis,
+  la vérification automatisée passive n'est pas concluante face à une IA agressive.
+- Panthère : squelette sans doigts individuels — pipeline Blender identifié et prêt
+  (`Pipeline/mains/rigger_mains.py`), commande documentée, PAS exécuté.
+- Panthère : Control Rig à faire une fois le squelette à doigts disponible (dépend du point
+  précédent).
 - Progression G1→G2→G3 de l'IA à vérifier (observé sur BurnPanthera : semblait rejouer G1 en
-  boucle).
-- Run `-AutoDuel` headless toujours reporté (RAM).
+  boucle plutôt que d'avancer).
+- Run `-AutoDuel` headless toujours reporté (RAM insuffisante en session).
+- Assets dupliqués non nettoyés (V2-V6 Meyo, diagnostics BurnPanthera) — hygiène, non bloquant.
+- Aucune version LOW/MEDIUM/HIGH des VFX de combat — objet de la Phase 6.
 
-## Prochaine étape
+## Prochaine étape (mise à jour en sortie de Phase 4)
 
-1. Lancer le premier passage (sans export) de `rigger_mains.py` sur Panthère, juger les rendus.
-2. Si les rendus sont bons, ré-import complet (squelette + skin + `DA_Fighter_Panthere` + IK
-   Rig/Retargeter), puis Control Rig de Panthère (même architecture que Meyo).
-3. Playtest manuel de Meyo (garde/esquive humaines) pour confirmer les chaînes L/Y en conditions
-   justes.
-4. Phase 6 (visuel) : FX de Panthère restants (Element=Wind — vérifier les autres champs FX au-
-   delà de BurstMesh déjà corrigé), versions LOW/MEDIUM/HIGH des VFX de combat, arène tropicale.
+1. Phase 6 (visuel, en cours) : intégration réelle feu/lave/BurnPanthera, eau/corail/Meyo,
+   vent/pluie acide/Panthère, caméra/impact, versions LOW/MEDIUM/HIGH des VFX.
+2. Lancer le premier passage (sans export) de `rigger_mains.py` sur Panthère, juger les rendus.
+3. Si les rendus sont bons, ré-import complet (squelette + skin + `DA_Fighter_Panthere` + IK
+   Rig/Retargeter), puis Control Rig de Panthère (même architecture que Meyo/BurnPanthera).
+4. Playtest manuel de Meyo (garde/esquive humaines) pour confirmer les chaînes L/Y.
 5. Run `-AutoDuel` headless dès RAM disponible pour la validation finale multi-personnages.
+
+---
+
+## Phase 6 (début) — contamination Meyo sur BurnPanthera + panne des AnimNotify (racine, tous personnages)
+
+### Fix — `DA_Fighter_BurnPanthera` : trois animations pointaient vers Meyo
+
+Un re-`dump_asset` a montré `Power1.Anim=BP_RB_Meyo_Cast`, `Power2.Anim=BP_MEY_LameEau`,
+`CounterAttack.Anim=BP_MY_WaterSurge` (ce dernier importé littéralement sous le nom
+`swimming_to_edge`) — BurnPanthera jouait donc de la magie d'eau de Meyo sur trois de ses
+attaques spéciales. Corrigé vers ses propres clips diagnostics :
+- `Power1` (« CouléeDeLave ») → `BPANIM_BondAvant`, cadence 1.05.
+- `Power2` (« TornadeVolcanique ») → `BPANIM_EruptionFinale`, cadence 0.9.
+- `CounterAttack` (« RiposteBraises ») → `BPANIM_Poing1`, cadence 1.15.
+
+Re-`dump_asset` complet fait ensuite sur `DA_Fighter_BurnPanthera` : **les 17 champs
+d'animation** (Idle/Run/Jump/Dash/Dodge/HitReact/Block/Death/Aura, `ComboChain` ×4,
+`PowerCombo` ×4, `FatalCombo` ×4, `CounterAttack`) pointent maintenant tous vers
+`/Game/AWG/Diagnostics/BurnPanthera_*` — zéro référence Meyo restante. Sauvegardé sur disque
+(`save_packages`, le même contournement que pour Panthère en Phase 4 — `save_asset`/
+`does_asset_exist` renvoient encore des faux négatifs sur cet asset précis).
+
+### DÉCOUVERTE CRITIQUE — les AnimNotify (donc TOUTES les traînées Niagara) ne se déclenchaient
+### jamais en jeu, pour aucun des 3 combattants
+
+Cause : `UAWGAnimInstance` (voir son en-tête pour le pourquoi du fondu C++ maison) fait avancer
+ses deux lecteurs de clip à la main (`Avancer(DeltaSeconds)`) et mélange leurs poses lui-même,
+**sans jamais passer par un nœud d'évaluation standard** (Sequence Player). Or c'est ce nœud qui
+déclenche normalement les `AnimNotify`/`AnimNotifyState` dans le moteur. Résultat : `NotifyBegin`/
+`NotifyTick`/`NotifyEnd` n'étaient JAMAIS appelés en jeu, quel que soit le personnage — donc
+`AWGLimbTrailNotify` (traînées de membre Niagara) ne s'activait jamais, même quand le clip
+portait bien la notify avec les bons trigger/duration (vérifié par lecture directe de
+`Clip->Notifies` : la donnée était intacte, seul le déclenchement manquait).
+
+**Corrigé** : ajout de `DeclencherNotifies()`/`FermerNotifiesOuverts()` dans
+`AWGAnimInstance.cpp`/`.h`, appelées depuis `NativeUpdateAnimation`. La fonction compare, à
+chaque frame, la position du clip `Entrant` à la fenêtre `[trigger, trigger+duration[` de chaque
+`FAnimNotifyEvent` du clip et appelle `NotifyBegin`/`NotifyTick`/`NotifyEnd` (ou `Notify()` pour
+les notifies simples) en conséquence — y compris fermeture propre si le clip change ou boucle en
+cours de fenêtre.
+
+**Vérifié en jeu** (BurnPanthera, `BPANIM_FrappeMagma1`) : log confirmant `NotifyBegin`/`NotifyEnd`
+appelés exactement dans la fenêtre autorisée par le clip (trigger=0.103 dur=0.233), ET confirmation
+que le spawn réel a lieu : `NS_BP_MagmaLimbTrail` (le bon système, pas un placeholder) instancié
+sur le socket `RightFoot` à la position attendue. Ce correctif s'applique à **tous les
+personnages et tous les AnimNotifyState** (pas seulement magma/BurnPanthera) — c'était un bug
+fondamental du pipeline d'animation, pas un problème spécifique à un effet.
+
+**Non fait / limite connue** : confirmation visuelle par capture d'écran PIE non obtenue — la
+fenêtre active mesurée (~0.23 s de jeu, avec dilation temporelle réduite pour l'observation) reste
+plus courte que l'aller-retour MCP (plusieurs secondes), donc toute capture déclenchée après coup
+tombe systématiquement hors fenêtre. Vérification faite par log direct dans le code
+(`NotifyBegin`/spawn confirmés) plutôt que par pixel — fiable mais pas une preuve visuelle au sens
+strict demandé. Logs de diagnostic temporaires retirés après confirmation (`AWGAnimInstance.cpp`,
+`AWGLimbTrailNotify.cpp`) ; compilation Live Coding propre après nettoyage.
+
+### Fichiers modifiés (Phase 6, ce tour)
+
+- `Source/Alkebulan_War_Game/AWGAnimInstance.h`/`.cpp` — déclenchement manuel des AnimNotify
+  (voir ci-dessus). Logs de diagnostic ajoutés puis retirés dans la même session.
+- `Source/Alkebulan_War_Game/AWGLimbTrailNotify.cpp` — log de diagnostic ajouté puis retiré
+  (confirmation du spawn Niagara), aucun changement de comportement.
+- `/Game/Fighters/Defs/DA_Fighter_BurnPanthera` — `Power1`/`Power2`/`CounterAttack` recâblés sur
+  ses propres animations (voir ci-dessus).
+
+### Reste ouvert pour la suite de la Phase 6
+
+- Meyo (eau lisible, splash/reformation, corail, armure aqueuse), Panthère (vent/débris/pluie
+  acide au-delà du `BurstMesh` déjà corrigé en Phase 4), caméra/impact (hitstop, shake, zoom,
+  knockback lisible), versions LOW/MEDIUM/HIGH des Niagara, mesure FPS avant/après.
+- `FX` de BurnPanthera reste sans mesh dédié (`BurstMesh`/`ProjectileMesh`/`ApparitionMesh` =
+  `None`) — rappel : ce n'est pas un manque pour les créatures/projectiles (100% Niagara, voir
+  Phase 4), mais à vérifier si un effet visuel additionnel (éclat d'impact, décalque de brûlure)
+  est attendu au sol/impact.
+- Étendre la même vérification « anims propres, pas de contamination croisée » à Meyo et
+  Panthère si un doute apparaît (non fait explicitement ce tour, faute de symptôme observé).

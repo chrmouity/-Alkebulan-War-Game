@@ -228,5 +228,33 @@ private:
 	/** Vitesse lissee : c'est elle qui relie accelerer, ralentir et s'arreter. */
 	float VitesseLissee = 0.f;
 
+	// ---- declenchement manuel des AnimNotify ----
+	//
+	// Ce fil d'animation ne passe par AUCUN graphe (AnimGraph) : il fait
+	// avancer le temps d'un clip a la main (voir Avancer()) et melange deux
+	// poses lui-meme. Le moteur ne declenche les AnimNotify (traineees de
+	// membre, sons, tout ce qui se pose sur un clip dans Persona) que pour
+	// les fils d'animation qui passent par une evaluation de noeud standard
+	// (Sequence Player) — le notre n'en a pas, donc sans ce qui suit, AUCUNE
+	// notify ne se declenche jamais en jeu, quel que soit le personnage.
+	// Corrige le 09/09 : DeclencherNotifies() compare la position du clip
+	// Entrant a chaque FAnimNotifyEvent et appelle NotifyBegin/Tick/End a la
+	// main. Verifie en jeu : NS_BP_MagmaLimbTrail nait bien au bon socket et
+	// au bon instant sur BurnPanthera.
+	void DeclencherNotifies();
+	void FermerNotifiesOuverts();
+
+	/** Notifies-etat actuellement ouverts sur le clip Entrant (NotifyBegin
+	 *  appele, NotifyEnd pas encore) — pour les refermer proprement si le
+	 *  clip change ou si le combattant sort de la fenetre avant la fin. */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<class UAnimNotifyState>> NotifiesOuverts;
+
+	/** Le clip sur lequel NotifiesOuverts et TempsNotifiesPrecedent portent. */
+	UPROPERTY(Transient)
+	TObjectPtr<UAnimSequenceBase> ClipNotifiesPrecedent = nullptr;
+
+	float TempsNotifiesPrecedent = 0.f;
+
 	friend struct FAWGAnimProxy;
 };
