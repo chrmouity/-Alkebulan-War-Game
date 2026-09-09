@@ -31,6 +31,13 @@ namespace AWGAnim
 		TEXT("1 = le roulis se repartit sur les os de torsion des membres"));
 
 	bool TorsionsActives() { return bTorsions; }
+
+	static bool bRespiration = true;
+	static FAutoConsoleVariableRef CVarRespiration(
+		TEXT("awg.Respiration"), bRespiration,
+		TEXT("1 = la poitrine se souleve et s'ouvre, la cadence suit l'effort"));
+
+	bool RespirationActive() { return bRespiration; }
 }
 
 namespace
@@ -152,12 +159,16 @@ void FAWGAnimProxy::PreUpdate(UAnimInstance* InAnimInstance, float DeltaSeconds)
 		Fondu = Inst->Fondu;
 		FonduDuree = Inst->FonduDuree;
 		bLocomotion = Inst->bLocomotion;
+		VitesseVue = Inst->Vitesse;
 	}
 }
 
 void FAWGAnimProxy::Update(float DeltaSeconds)
 {
 	FAnimInstanceProxy::Update(DeltaSeconds);
+	// Le temps de la respiration ne se remet JAMAIS a zero : un souffle
+	// interrompu a chaque changement de clip se verrait immediatement.
+	TempsVie += DeltaSeconds;
 	Entrant.Avancer(DeltaSeconds);
 	Sortant.Avancer(DeltaSeconds);
 	// En locomotion le fondu ne suit pas le temps mais la VITESSE : il est
@@ -191,6 +202,7 @@ bool FAWGAnimProxy::Evaluate(FPoseContext& Output)
 	{
 		Echantillonner(Entrant, Output);
 		RepartirTorsions(Output);
+		Respirer(Output);
 		return true;
 	}
 
@@ -209,7 +221,74 @@ bool FAWGAnimProxy::Evaluate(FPoseContext& Output)
 	// APRES le melange, jamais avant : la torsion se calcule sur la pose
 	// finalement retenue, sinon elle serait elle-meme melangee et diluee.
 	RepartirTorsions(Output);
+	Respirer(Output);
 	return true;
+}
+
+void FAWGAnimProxy::Respirer(FPoseContext& Output)
+{
+	if (!AWGAnim::RespirationActive())
+	{
+		return;
+	}
+	const FBoneContainer& Os = Output.Pose.GetBoneContainer();
+
+	// CADENCE ET AMPLITUDE SUIVENT L'EFFORT. Au repos, un souffle lent et
+	// ample — c'est lui qui se voit et qui donne la vie. En pleine course,
+	// court et rapide. Sans ce lien la respiration serait un decor qui
+	// tourne toujours pareil, et l'oeil le repere aussitot.
+	const float Effort = FMath::Clamp(VitesseVue / 600.f, 0.f, 1.f);
+	const float Cadence = FMath::Lerp(0.26f, 0.72f, Effort);   // Hz
+	const float Ampleur = FMath::Lerp(1.0f, 0.62f, Effort);
+
+	const float Phase = TempsVie * Cadence * 2.f * PI;
+	// L'inspiration est plus VIVE que l'expiration : un souffle n'est pas une
+	// sinusoide. On penche le signal en accentuant la montee.
+	const float Brut = FMath::Sin(Phase);
+	const float Souffle = Brut >= 0.f
+		? FMath::Pow(Brut, 0.75f)
+		: -FMath::Pow(-Brut, 1.35f);
+
+	// Degres appliques, du bas du dos vers les epaules. La cage s'ouvre :
+	// c'est la poitrine qui bouge le plus, le bassin presque pas.
+	struct FSouffle { const TCHAR* Os; float Degres; };
+	static const FSouffle Chaine[] = {
+		{ TEXT("Spine02"),      0.35f },
+		{ TEXT("Spine01"),      0.75f },
+		{ TEXT("Spine"),        1.30f },
+		{ TEXT("LeftShoulder"), 0.90f },
+		{ TEXT("RightShoulder"), 0.90f },
+		// La tete COMPENSE : sans elle, le souffle ferait hocher le menton a
+		// chaque inspiration et le regard quitterait la cible.
+		{ TEXT("neck"),        -1.70f },
+	};
+
+	for (const FSouffle& S : Chaine)
+	{
+		const int32 Idx = Os.GetPoseBoneIndexForBoneName(FName(S.Os));
+		if (Idx == INDEX_NONE)
+		{
+			continue;
+		}
+		const FCompactPoseBoneIndex C =
+			Os.MakeCompactPoseIndex(FMeshPoseBoneIndex(Idx));
+		if (C.GetInt() == INDEX_NONE)
+		{
+			continue;
+		}
+		const float Deg = S.Degres * Souffle * Ampleur;
+		if (FMath::Abs(Deg) < 0.005f)
+		{
+			continue;
+		}
+		// Rotation autour de l'axe TRANSVERSE du corps : la cage bascule
+		// vers l'arriere a l'inspiration. On l'ajoute a la pose au lieu de
+		// la remplacer — un souffle accompagne le geste, il ne l'ecrase pas.
+		const FQuat Ajout(FVector(1.f, 0.f, 0.f), FMath::DegreesToRadians(Deg));
+		FTransform& T = Output.Pose[C];
+		T.SetRotation(T.GetRotation() * Ajout);
+		T.NormalizeRotation();
+	}
 }
 
 void FAWGAnimProxy::RepartirTorsions(FPoseContext& Output)

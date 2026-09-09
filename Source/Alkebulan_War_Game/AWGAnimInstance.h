@@ -112,7 +112,27 @@ struct FAWGAnimProxy : public FAnimInstanceProxy
 	float FonduDuree = 0.15f;
 	bool bLocomotion = false;   // le fondu suit la vitesse, pas le temps
 
+	/** Vitesse recopiee du fil de jeu : elle donne l'essoufflement. */
+	float VitesseVue = 0.f;
+	/** Temps accumule, pour la respiration. Il ne se remet jamais a zero. */
+	float TempsVie = 0.f;
+
 private:
+	/**
+	 * LA RESPIRATION. Un combattant immobile qui ne respire pas est une
+	 * statue — c'est ce qui trahit le plus vite qu'on regarde un pantin.
+	 *
+	 * Elle s'ajoute A LA POSE, apres le melange des clips : elle ne remplace
+	 * aucune animation et ne peut donc pas casser un geste. La cage se souleve
+	 * et s'ouvre, les epaules montent d'un rien, la tete compense pour que le
+	 * regard ne bouge pas — un souffle ne fait pas hocher la tete.
+	 *
+	 * La cadence suit l'effort : lente au repos, courte et rapide apres une
+	 * course. C'est ce lien qui rend le souffle credible plutot que
+	 * decoratif.
+	 */
+	void Respirer(FPoseContext& Output);
+
 	/**
 	 * Repartit le roulis sur les os de torsion, apres le melange des poses.
 	 *
