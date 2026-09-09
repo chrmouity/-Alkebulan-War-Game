@@ -531,3 +531,54 @@ spécifiquement**. Pistes non encore testées : bounds fixes/culling, modules de
 count réellement > 0 ?), courbe de couleur/alpha du module de matériau dynamique, position de
 spawn par rapport à la caméra/l'exposition (EV12), ou un import de pack resté à moitié fait
 (materiaux « Auto » suggérant une conversion automatique jamais validée visuellement).
+
+### SUITE — audit méthodique (émetteurs → bounds → renderer → matériaux → courbes → mesure) et un vrai bug trouvé et corrigé
+
+Repris point par point, une seule hypothèse changée à la fois, testée isolément (spawn direct
+devant la caméra via `spawn_niagara_effect`, hors combat, sans contrainte de timing) :
+
+1. **Émetteurs** : les 6 émetteurs de `NS_AWG_FL_Hit` sont `enabled=true`, modules `SpawnRate`/
+   `SpawnBurst_Instantaneous` présents. Tous les paramètres `User.*` exposés (17 au total —
+   `Sparks_SpawnCount=35`, `Rocks_Small_SpawnCount=25`, `Impact_Scale=0.5`, `Smoke_Opacity=0.8`,
+   etc.) ont des valeurs par défaut saines, aucun à zéro. Hypothèse « spawn count nul » éliminée.
+2. **Bounds/culling** : `System Fixed Bounds` était invalide (boîte nulle, `is_valid=False`) —
+   piste plausible pour un système 100% GPU (le moteur ne peut pas relire les positions GPU pour
+   calculer des bounds dynamiques). Testé en forçant une boîte explicite (±500 unités) : **aucun
+   changement**. Hypothèse éliminée.
+3. **Cible de simulation** : les 6 émetteurs sont en GPU. Basculés en CPU (modif mémoire,
+   revert après test) : **aucun changement non plus**. Confirme ce que Chris avait déjà écarté.
+4. **Matériaux — BUG TROUVÉ ET CORRIGÉ** : le graphe de `M_BPA_M_Impact_S` ne connecte QUE
+   `EmissiveColor` (texture SubUV × teinte × boost de chaleur) — **aucun nœud n'alimente
+   `Opacity`**. En blend Additive, une entrée Opacity non câblée retombe sur sa constante par
+   défaut (0 dans ce cas) : la contribution finale au framebuffer est `Emissive × 0 = 0`, donc un
+   système parfaitement fonctionnel qui ne rend RIEN, quelle que soit la qualité de l'émissif.
+   Vérifié : les 4 matériaux « Auto » de BurnPanthera (`M_BPA_M_Impact_S`, `M_BPA_M_Smoke_S`,
+   `M_BPA_M_stone_VFX_S`, `M_BPA_M_Splash_S`) ont un graphe **structurellement identique** — même
+   bug partagé à 100%, confirmant qu'il vient d'un même outil de conversion automatique n'ayant
+   jamais câblé Opacity. `M_Sparks` (matériau d'origine du pack, non « Auto ») est correctement
+   câblé (Opacity = ParticleColor.A × SphereMask) — épargné par le bug.
+   **Corrigé sur les 4 matériaux** : `ParticleSubUV.A` (canal alpha de la texture) → `Opacity`,
+   compilation sans erreur, sauvegardé sur disque. Ces 4 matériaux étant des assets PARTAGÉS,
+   la correction s'applique automatiquement aux 3 systèmes Fire-and-Lava qui les référencent
+   (`FL_Hit`, `FL_AOE_Shockwave`, `FL_Impact_Volcanic`) sans autre modification.
+5. **Courbes/paramètres** : non creusé plus avant, le bug Opacity trouvé au point 4 explique déjà
+   pourquoi rien ne rend indépendamment des courbes.
+6. **Mesure directe** : impossible d'obtenir un compte de particules fiable par les outils
+   disponibles (pas de getter Python, `Niagara.Debug.Hud`/`stat niagara` n'apparaissent pas dans
+   les captures). **Découverte critique en testant un système Niagara 100% moteur (template
+   `sprite` par défaut, jamais modifié) au même endroit : lui non plus n'apparaît dans AUCUNE
+   capture**, alors que `get_actors_in_view` confirme que tous les acteurs Niagara existent bien
+   dans le monde avec des bounds non nulles et une position correcte. **Conclusion : l'outil de
+   capture d'écran (`take_gameplay_screenshot`) ne restitue probablement pas le rendu Niagara/
+   translucide** (scene capture qui exclut peut-être cette passe) — donc aucune des captures
+   « rien ne s'affiche » de cette session ni de la précédente ne peut être considérée comme une
+   preuve visuelle fiable. Le bug Opacity du point 4 reste un vrai bug corrigé et légitime
+   (prouvé par lecture directe du graphe, indépendamment de la capture), mais **la confirmation
+   visuelle définitive nécessite que Chris regarde lui-même la fenêtre PIE** — c'est la seule
+   vérification qu'aucun outil automatisé ne peut faire à sa place ici.
+
+**Reste à faire** : confirmation visuelle humaine (Chris) que le feu/lave de BurnPanthera est
+maintenant visible en jeu après la correction Opacity. Si toujours invisible malgré cette
+correction structurelle, chercher du côté du rendu translucide du projet lui-même (paramètres de
+scalabilité, Separate Translucency, post-process) plutôt que des systèmes Niagara individuels,
+puisque même un système 100% stock du moteur ne s'affichait pas dans nos captures.
