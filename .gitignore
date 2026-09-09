@@ -15,3 +15,6 @@ Pipeline/meyo/*.blend
 
 # Sorties regenerables des scripts Blender (FBX intermediaires, rendus PNG)
 Pipeline/*/out/
+
+# Cache Python local des outils d'edition du rig
+Pipeline/rig/__pycache__/

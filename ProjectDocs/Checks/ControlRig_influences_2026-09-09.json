@@ -1,0 +1,149 @@
+{
+  "ok": true,
+  "bindings": [
+    {
+      "node": "RigUnit_SetTransform",
+      "bone": "Hips",
+      "control": "Body_FK",
+      "weight_source": "AWG_Clamp_Body_FK.Result"
+    },
+    {
+      "node": "Set Transform",
+      "bone": "Spine02",
+      "control": "Body_FK",
+      "weight_source": "AWG_Clamp_Body_FK.Result"
+    },
+    {
+      "node": "Set Transform_1",
+      "bone": "Spine01",
+      "control": "Body_FK",
+      "weight_source": "AWG_Clamp_Body_FK.Result"
+    },
+    {
+      "node": "Set Transform_2",
+      "bone": "Spine",
+      "control": "Body_FK",
+      "weight_source": "AWG_Clamp_Body_FK.Result"
+    },
+    {
+      "node": "Set Transform_3",
+      "bone": "neck",
+      "control": "Body_FK",
+      "weight_source": "AWG_Clamp_Body_FK.Result"
+    },
+    {
+      "node": "Set Transform_4",
+      "bone": "Head",
+      "control": "Body_FK",
+      "weight_source": "AWG_Clamp_Body_FK.Result"
+    },
+    {
+      "node": "Set Transform_5",
+      "bone": "LeftShoulder",
+      "control": "Arm_L_FK",
+      "weight_source": "AWG_Clamp_Arm_L_FK.Result"
+    },
+    {
+      "node": "Set Transform_6",
+      "bone": "LeftArm",
+      "control": "Arm_L_FK",
+      "weight_source": "AWG_Clamp_Arm_L_FK.Result"
+    },
+    {
+      "node": "Set Transform_7",
+      "bone": "LeftForeArm",
+      "control": "Arm_L_FK",
+      "weight_source": "AWG_Clamp_Arm_L_FK.Result"
+    },
+    {
+      "node": "Set Transform_8",
+      "bone": "LeftHand",
+      "control": "Arm_L_FK",
+      "weight_source": "AWG_Clamp_Arm_L_FK.Result"
+    },
+    {
+      "node": "Set Transform_9",
+      "bone": "RightShoulder",
+      "control": "Arm_R_FK",
+      "weight_source": "AWG_Clamp_Arm_R_FK.Result"
+    },
+    {
+      "node": "Set Transform_10",
+      "bone": "RightArm",
+      "control": "Arm_R_FK",
+      "weight_source": "AWG_Clamp_Arm_R_FK.Result"
+    },
+    {
+      "node": "Set Transform_11",
+      "bone": "RightForeArm",
+      "control": "Arm_R_FK",
+      "weight_source": "AWG_Clamp_Arm_R_FK.Result"
+    },
+    {
+      "node": "Set Transform_12",
+      "bone": "RightHand",
+      "control": "Arm_R_FK",
+      "weight_source": "AWG_Clamp_Arm_R_FK.Result"
+    },
+    {
+      "node": "Set Transform_13",
+      "bone": "LeftUpLeg",
+      "control": "Leg_L_FK",
+      "weight_source": "AWG_Clamp_Leg_L_FK.Result"
+    },
+    {
+      "node": "Set Transform_14",
+      "bone": "LeftLeg",
+      "control": "Leg_L_FK",
+      "weight_source": "AWG_Clamp_Leg_L_FK.Result"
+    },
+    {
+      "node": "Set Transform_15",
+      "bone": "LeftFoot",
+      "control": "Leg_L_FK",
+      "weight_source": "AWG_Clamp_Leg_L_FK.Result"
+    },
+    {
+      "node": "Set Transform_16",
+      "bone": "RightUpLeg",
+      "control": "Leg_R_FK",
+      "weight_source": "AWG_Clamp_Leg_R_FK.Result"
+    },
+    {
+      "node": "Set Transform_17",
+      "bone": "RightLeg",
+      "control": "Leg_R_FK",
+      "weight_source": "AWG_Clamp_Leg_R_FK.Result"
+    },
+    {
+      "node": "Set Transform_18",
+      "bone": "RightFoot",
+      "control": "Leg_R_FK",
+      "weight_source": "AWG_Clamp_Leg_R_FK.Result"
+    },
+    {
+      "node": "TwoBoneIKSimplePerItem",
+      "bone": "LeftUpLeg",
+      "control": "Leg_L_IK",
+      "weight_source": "AWG_Clamp_Leg_L_IK.Result"
+    },
+    {
+      "node": "RigUnit_TwoBoneIKSimplePerItem",
+      "bone": "RightUpLeg",
+      "control": "Leg_R_IK",
+      "weight_source": "AWG_Clamp_Leg_R_IK.Result"
+    },
+    {
+      "node": "RigUnit_TwoBoneIKSimplePerItem_1",
+      "bone": "LeftArm",
+      "control": "Arm_L_IK",
+      "weight_source": "AWG_Clamp_Arm_L_IK.Result"
+    },
+    {
+      "node": "RigUnit_TwoBoneIKSimplePerItem_2",
+      "bone": "RightArm",
+      "control": "Arm_R_IK",
+      "weight_source": "AWG_Clamp_Arm_R_IK.Result"
+    }
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "ok": true,
+  "cases": [
+    {
+      "case": 0,
+      "bones": 56,
+      "max_component_error": 0.0
+    },
+    {
+      "case": 1,
+      "bones": 56,
+      "max_component_error": 0.0
+    },
+    {
+      "case": 2,
+      "bones": 56,
+      "max_component_error": 0.0
+    }
+  ]
+}

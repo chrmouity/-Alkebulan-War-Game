@@ -1,0 +1,57 @@
+{
+  "ok": true,
+  "chains": [
+    {
+      "label": "Leg_L",
+      "bones": [
+        "LeftUpLeg",
+        "LeftLeg",
+        "LeftFoot"
+      ],
+      "effector": "LeftFoot_IK_ctrl",
+      "lengths": [
+        39.64300217373032,
+        39.56762018397695
+      ]
+    },
+    {
+      "label": "Leg_R",
+      "bones": [
+        "RightUpLeg",
+        "RightLeg",
+        "RightFoot"
+      ],
+      "effector": "RightFoot_IK_ctrl",
+      "lengths": [
+        39.34122685544709,
+        39.645583671866554
+      ]
+    },
+    {
+      "label": "Arm_L",
+      "bones": [
+        "LeftArm",
+        "LeftForeArm",
+        "LeftHand"
+      ],
+      "effector": "LeftHand_IK_ctrl",
+      "lengths": [
+        17.84192877076564,
+        16.87804907561143
+      ]
+    },
+    {
+      "label": "Arm_R",
+      "bones": [
+        "RightArm",
+        "RightForeArm",
+        "RightHand"
+      ],
+      "effector": "RightHand_IK_ctrl",
+      "lengths": [
+        16.471195186078162,
+        16.508929909535627
+      ]
+    }
+  ]
+}
