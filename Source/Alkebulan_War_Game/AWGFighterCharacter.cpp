@@ -1907,7 +1907,11 @@ void AAWGFighterCharacter::UpdateAttack(float DeltaTime)
 			float MeilleureDist = TNumericLimits<float>::Max();
 			static const FName Membres[] = {
 				TEXT("RightHand"), TEXT("LeftHand"), TEXT("RightFoot"), TEXT("LeftFoot"),
-				TEXT("hand_r"), TEXT("hand_l"), TEXT("foot_r"), TEXT("foot_l") };
+				TEXT("hand_r"), TEXT("hand_l"), TEXT("foot_r"), TEXT("foot_l"),
+				// Convention Panthere Nebuleuse (squelette nebuleusepanthere_Skeleton) :
+				// aucun des noms ci-dessus n'existe dessus, la precision par membre
+				// tombait silencieusement sur le seul fallback de distance racine.
+				TEXT("R_Hand"), TEXT("L_Hand"), TEXT("R_Foot"), TEXT("L_Foot") };
 			for (const FName& M : Membres)
 			{
 				if (GetMesh()->GetBoneIndex(M) == INDEX_NONE) { continue; }

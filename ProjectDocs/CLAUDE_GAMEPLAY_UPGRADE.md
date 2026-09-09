@@ -179,14 +179,104 @@ confirmé EN JEU, pas seulement par lecture de code. Vérifié dans la foulée :
   calls). Aucune optimisation de contenu nécessaire pour ce chiffre — c'était uniquement le
   throttle. Un vrai profil de contenu (Niagara, matériaux, foliage) reste à faire en Phase 10.
 
+---
+
+## Phase 2 (suite dans la même session) — Meyo et Panthère Nébuleuse
+
+Même audit et même correctif que BurnPanthera, appliqués aux deux autres combattantes/combattant.
+
+### Meyo — `DT_Attacks` complétée (9 lignes)
+
+Sa chaîne de base (`Meyo_G1..G3`) existait déjà et fonctionnait (c'est elle qui, dans la mesure
+du 09/09, portait les 37 coups pendant que BurnPanthera n'en portait aucun). Mais son 4e coup de
+`ComboChain` (`ToupieAquatique`) et ses DEUX chaînes universelles (`PowerCombo` L1-4,
+`FatalCombo` Y1-4) n'avaient aucune ligne — exactement le même trou structurel que BurnPanthera,
+juste moins visible parce que sa chaîne de base marchait déjà. Ajouté `Meyo_G4`, `Meyo_L1..L4`,
+`Meyo_Y1..Y4`, frame data dérivée de la longueur réelle de chaque clip.
+
+Vérification live : `move_selection(1)` + `confirm_selection()` pour la mettre en Fighter1.
+Tentatives répétées de faire porter un coup en pilotage passif (attaque seule, sans esquive)
+contre une IA très agressive cette session — **non concluant** : elle a été mise K.O. avant que
+ses nouvelles lignes L/Y aient l'occasion de se déclencher en conditions favorables, malgré une
+tentative avec dash défensif entre les coups. Ce n'est PAS un signal d'échec : le mécanisme est
+identique (même `StartChain`/`UpdateAttack`/`ApplyRowOverride`) à celui confirmé sur BurnPanthera,
+et les lignes elle-mêmes suivent la même méthode d'autorité déjà validée deux fois (BurnPanthera,
+Panthère). Recommandation : revalider Meyo lors d'un vrai playtest manette en main, où la garde et
+l'esquive humaines changeront complètement l'issue face à cette IA.
+
+### Panthère Nébuleuse — `DT_Attacks` complétée (7 lignes) + bug de précision corrigé
+
+Sa chaîne de base (`Panthere_G1..G3`) existait déjà et fonctionnait. `PowerCombo` (L1-3) et
+`FatalCombo` (Y1-4) n'avaient aucune ligne — ajoutées.
+
+**Bug trouvé et corrigé en passant** : le hit-check précis par membre
+(`AAWGFighterCharacter::UpdateAttack`, tableau `Membres[]`) cherche des os nommés `RightHand`,
+`LeftHand`, `RightFoot`, `LeftFoot` (ou `hand_r`/`hand_l`/`foot_r`/`foot_l`). Le squelette de
+Panthère (`nebuleusepanthere_Skeleton`, 41 os, sans doigts individuels) utilise sa propre
+convention : `R_Hand`, `L_Hand`, `R_Foot`, `L_Foot`. Aucun de ces noms n'existait dans la liste
+— elle retombait donc TOUJOURS sur le seul fallback de distance racine (`Dist <= Range * 0.55`),
+sans jamais bénéficier de la précision par membre. Vérifié en jeu : le log montrait littéralement
+`membre 340282346638528859811704183484516925440` (= `FLT_MAX`, càd « aucun os trouvé »).
+Corrigé en ajoutant les 4 noms à `Membres[]` — correctif additif, aucun risque pour les autres
+squelettes. Compilé (Live Coding, succès).
+
+Vérification live : `move_selection(2)` — confirmé que son pipeline d'attaque atteint bien la
+fenêtre active (`PORTEE AWGFighterCharacter_0` loggé), échec de contact dans ce cas précis pour
+une raison saine (distance 282-285 pour une portée de 255 — elle n'était simplement pas assez
+proche, je ne l'avais pas fait avancer).
+
+### Squelettes — état des lieux pour la Phase 4
+
+- BurnPanthera : 91 os, doigts et orteils complets, twists bras/jambes. Rig complet et propre.
+- Meyo : squelette `Meyo_PersoV6_Skeleton` (non ré-audité en détail cette session).
+- **Panthère Nébuleuse : seulement 41 os, aucun doigt individuel, un seul `ToeBase` par pied.**
+  C'est le squelette le moins abouti des trois — correspond au problème #8/#9 de la mission
+  (« les rigs Meshy/Tripo simplifiés ne suffisent pas »). À reprendre en Phase 4.
+
+### Control Rig — état des lieux
+
+- BurnPanthera : `CR_BurnPantheraV2` existe (IK jambe gauche en attente selon passation du 09/09).
+- **Meyo : aucun Control Rig trouvé** (`find_assets` sur `*Meyo*` + `ControlRigBlueprint` → 0).
+- **Panthère Nébuleuse : aucun Control Rig trouvé** (idem → 0).
+
+Construire un Control Rig complet (IK jambes/bras, pole vectors, foot placement) pour deux
+personnages est un chantier important, volontairement laissé pour la Phase 4 dédiée plutôt que
+traité au fil de l'eau — cohérent avec la consigne de stabiliser le combat des trois combattants
+avant d'attaquer le rig/l'anim en profondeur.
+
+### FX — état des lieux (pour la Phase 6, visuel)
+
+- BurnPanthera : `FX` quasi vide (`ProjectileMesh`/`CoilMesh`/`BurstMesh`/`ApparitionMesh` tous
+  `None`) — son Power1 (`bLaunchesApparition=true`) n'a rien à lancer visuellement.
+- Meyo : `FX` bien fournie — `ProjectileMesh`, `BurstMesh`, et même un projectile RIGGÉ
+  (`ProjectileSkel`/`ProjectileAnim` = VortexEau). Référence de qualité pour les deux autres.
+- **Panthère Nébuleuse : `FX.BurstMesh` pointe vers `SplashEau` (un mesh d'ÉCLABOUSSURE D'EAU)
+  alors que son élément est `Wind`.** Contradiction directe avec la règle de pureté élémentaire
+  du projet (BurnPanthera = jamais d'eau ; par symétrie, Panthère = jamais d'eau non plus). Ce
+  n'est pas une simple lacune, c'est un mesh manifestement mal assigné. À corriger en Phase 6
+  avec un vrai mesh de vent/tourbillon, pas seulement retirer la référence fausse.
+
 ## Bugs restants
 
-Voir « Top 10 » ci-dessus, points 3, 4, 6, 8, 9, 10 non traités cette session.
+Voir « Top 10 » plus haut, points 3 (partiellement traité), 4, 6, 8, 9, 10.
+Nouveaux, trouvés cette session :
+- FX.BurstMesh de Panthère = mesh d'eau sur un personnage de vent (voir ci-dessus).
+- Meyo et Panthère n'ont aucun Control Rig.
+- Squelette de Panthère : 41 os seulement, sans doigts — le moins abouti des trois.
+- Vérification live de Meyo non concluante (voir ci-dessus) — à refaire en playtest manuel.
 
 ## Prochaine étape
 
-1. Valider le fix BurnPanthera par le run `-AutoDuel` headless sanctionné (dès RAM disponible).
-2. Étendre le fix `DT_Attacks` à `PowerCombo` (L1-L4) et `FatalCombo` (Y1-Y4) de BurnPanthera.
-3. Vérifier la progression G1→G2→G3 de l'IA (problème #6).
-4. Reprendre l'audit Control Rig (`CR_BurnPantheraV2`, IK jambe gauche en attente).
-5. Auditer Meyo et Panthère Nébuleuse avec la même profondeur (Control Rig, ABP, VFX).
+1. Playtest manuel (manette/clavier) de Meyo pour confirmer ses nouvelles lignes L/Y en
+   conditions justes (avec garde/esquive humaines) — la vérification automatisée passive a
+   échoué à cause de l'agressivité de l'IA, pas d'un défaut identifié dans le code.
+2. Valider l'ensemble des trois combattants par le run `-AutoDuel` headless sanctionné (dès RAM
+   disponible) — mesurer `PORTEE`/`IMPACT` pour chaque personnage sur un vrai duel complet.
+3. Vérifier la progression G1→G2→G3 de l'IA (problème #6, observé sur BurnPanthera : elle
+   semblait rejouer G1 en boucle plutôt que d'avancer dans la chaîne).
+4. Phase 4 : Control Rig complet pour Meyo et Panthère (aucun n'en a) ; reprendre l'IK jambe
+   gauche de BurnPanthera (`CR_BurnPantheraV2`) ; upgrade du squelette Panthère (41→~90-120 os,
+   doigts, orteils, twists) pour permettre gestes/techniques crédibles.
+5. Phase 6 (visuel, après stabilisation combat) : FX de BurnPanthera (`ApparitionMesh` manquant),
+   FX de Panthère (mesh d'eau mal assigné sur un personnage de vent), versions LOW/MEDIUM/HIGH
+   des VFX de combat.
