@@ -169,3 +169,5 @@ Lire désormais ProjectDocs/REPRISE_ASTRA_RIG_2026-09-08.md en premier : état d
 Lire ProjectDocs/REPRISE_ASTRA_2026-09-09.md : 20 FK et 4 IK neutralisés; persistance vérifiée, exécution réelle sur trois poses / 56 os / écart 0. V6 non importé, pilotes de torsion encore requis. Les rendus inspectés montrent des doigts, contrairement à l'ancien verdict de moufle. Rapport et prompt de reprise complets dans ce nouveau fichier.
 
 Jalon IK/FK : neuf influences indépendantes, recalage des contrôles et quatre solveurs conservant les rotations. Tests réels positifs sur quatre membres, dosage 0/0,5/1 et bornage vérifiés; neuf activations après recalage sans écart. Lire la dernière section de REPRISE_ASTRA_2026-09-09.md pour les scripts et limites; aucune intégration au combat encore effectuée.
+
+Recalage sélectif livré : match(rig,bp,selection='Arm_L',modes='IK'). Neuf sélections testées, zéro contrôle hors sélection déplacé; pôle précédent conservé près de l'extension; trois rejets sans modification partielle. Tests FK/IK antérieurs rejoués avec succès. Dernière section de REPRISE_ASTRA_2026-09-09.md pour les preuves et limites.

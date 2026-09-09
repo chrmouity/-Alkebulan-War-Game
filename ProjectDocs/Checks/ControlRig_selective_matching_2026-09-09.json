@@ -1,0 +1,90 @@
+{
+  "ok": true,
+  "selections": [
+    {
+      "group": "Body",
+      "mode": "FK",
+      "selected": 6,
+      "changed": 6,
+      "unselected_changed": 0
+    },
+    {
+      "group": "Arm_L",
+      "mode": "FK",
+      "selected": 4,
+      "changed": 4,
+      "unselected_changed": 0
+    },
+    {
+      "group": "Arm_L",
+      "mode": "IK",
+      "selected": 2,
+      "changed": 2,
+      "unselected_changed": 0
+    },
+    {
+      "group": "Arm_R",
+      "mode": "FK",
+      "selected": 4,
+      "changed": 4,
+      "unselected_changed": 0
+    },
+    {
+      "group": "Arm_R",
+      "mode": "IK",
+      "selected": 2,
+      "changed": 2,
+      "unselected_changed": 0
+    },
+    {
+      "group": "Leg_L",
+      "mode": "FK",
+      "selected": 3,
+      "changed": 3,
+      "unselected_changed": 0
+    },
+    {
+      "group": "Leg_L",
+      "mode": "IK",
+      "selected": 2,
+      "changed": 2,
+      "unselected_changed": 0
+    },
+    {
+      "group": "Leg_R",
+      "mode": "FK",
+      "selected": 3,
+      "changed": 3,
+      "unselected_changed": 0
+    },
+    {
+      "group": "Leg_R",
+      "mode": "IK",
+      "selected": 2,
+      "changed": 2,
+      "unselected_changed": 0
+    }
+  ],
+  "rejections": [
+    "Collapsed chain: root and effector coincide",
+    "Unknown or empty group selection: {'unknown'}",
+    "Body has no IK solver"
+  ],
+  "poles": [
+    {
+      "offset": 0.0,
+      "source": "previous_pole",
+      "y": 6.0
+    },
+    {
+      "offset": 1e-06,
+      "source": "previous_pole",
+      "y": 6.000001000000118
+    },
+    {
+      "offset": -1e-06,
+      "source": "previous_pole",
+      "y": 5.999999000000119
+    }
+  ]
+}

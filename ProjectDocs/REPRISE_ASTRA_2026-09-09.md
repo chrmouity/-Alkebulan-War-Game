@@ -71,3 +71,17 @@ Ces tests couvrent le squelette actuel de 56 entrées, pas V6. Les longueurs son
 ajouter_influences.py puis preserver_rotations_ik.py sont des MIGRATIONS du graphe de 845df99, déjà appliquées. Ne pas les rejouer sur le graphe final : le premier refuse explicitement ce cas. neutraliser_par_defaut.py appartient au jalon précédent et refuse désormais les poids pilotés. Utiliser verifier_neutralite.py et verifier_influences.py pour tester le graphe courant sans l'écrire. Les sources des migrations reproduisent le réglage final de propagation.
 
 Prochaine priorité : recalage sélectif par membre / événement de correspondance exploitable dans l'éditeur, puis pilote de torsion et import candidat V6 avec vérification des 46 clips, avant l'intégration au combat. Préserver les gains déjà vérifiés, ne pas annoncer une correction visuelle du jeu à partir de ces seuls tests de rig.
+## Jalon suivant — recalage sélectif et stabilité près de l'extension
+caler_controles.match accepte désormais selection et modes. Exemple : match(rig, bp, selection='Arm_L', modes='IK') recale seulement l'effecteur et le pôle du bras gauche; les contrôles FK et ceux des autres membres restent inchangés. Les groupes possibles sont Body, Arm_L, Arm_R, Leg_L, Leg_R; modes FK, IK ou les deux. L'appel sans sélection conserve le comportement de recalage complet.
+
+Tous les changements sont préparés avant application. Une chaîne invalide, un nom inconnu ou Body/IK sont rejetés explicitement. Le recalage utilise affect_children=False afin de préserver les contrôles enfants non sélectionnés en espace global. En cas d'exception pendant l'application, les transformations sélectionnées sont restaurées. La procédure ne modifie ni les poids ni les assets.
+
+Le calcul du pôle utilise le plan courant lorsque la flexion est lisible. Si la distance du coude/genou à l'axe est inférieure à max(0,0001 cm, longueur totale*0,0001), il projette le pôle précédent sur le plan perpendiculaire à cet axe. Il n'invente aucun axe mondial. Si la chaîne est effondrée, ou si elle est droite avec un ancien pôle lui aussi aligné, il refuse l'opération plutôt que de choisir un côté arbitraire. Cette stabilisation concerne le recalage; ce n'est pas encore un suivi temporel d'appui en jeu.
+
+Preuves exécutées dans Unreal par Pipeline/rig/verifier_recalage_selectif.py :
+- Neuf combinaisons groupe/mode, avec contrôles volontairement décalés avant chaque essai : tous les contrôles attendus corrigés, zéro contrôle hors sélection modifié.
+- Fonction de calcul du pôle testée pour extension exacte et écarts +1e-6/-1e-6 cm : recours au pôle précédent, même côté de flexion. Ce test de calcul ne constitue pas une validation visuelle du solveur sur une animation en extension.
+- Une chaîne droite invalide dans le dernier groupe, un groupe inconnu et Body/IK : trois rejets, aucune modification partielle des contrôles.
+- Les tests antérieurs verifier_neutralite.py et verifier_influences.py sont rejoués dans la même passe et passent : neutralité 3 poses/56 os, neuf activations, dosage positif et bornage sur les quatre membres.
+
+Résultat versionné : ProjectDocs/Checks/ControlRig_selective_matching_2026-09-09.json. Ce jalon corrige la limitation précédente « le recalage réinitialise toutes les chaînes ». Il reste un outil Python d'édition, pas un événement graphique Backwards Solve ni une intégration au combat. V6, pilotes des torsions, appuis félins et validation visuelle restent les priorités suivantes. Ne pas confondre ce recalage d'édition avec un verrouillage physique des appuis.
