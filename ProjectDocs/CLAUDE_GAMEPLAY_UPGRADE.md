@@ -265,18 +265,151 @@ Nouveaux, trouvés cette session :
 - Squelette de Panthère : 41 os seulement, sans doigts — le moins abouti des trois.
 - Vérification live de Meyo non concluante (voir ci-dessus) — à refaire en playtest manuel.
 
+---
+
+## Phase 4 — Control Rig et rig quality
+
+### Découverte n°1 : le Control Rig n'est PAS évalué en jeu
+
+Vérifié en dumpant `ABP_BurnPanthera` : son AnimGraph est une simple State Machine
+(Locomotion/EnAir) qui blend des `AnimSequence` déjà bakées — **aucun nœud Control Rig**.
+Les Control Rig de ce projet sont donc des **outils d'authoring** (posage dans Sequencer,
+export vers les clips), pas un système évalué au runtime. Une amélioration de rig améliore la
+qualité des ANIMATIONS FUTURES créées avec, pas la pose instantanée en jeu. Important pour
+calibrer ce que « amélioration visible » veut dire pour ce chantier précis — voir capture de
+combat prise en fin de section (locomotion normale, aucune régression, mais routée par les clips
+bakés existants, pas par un Control Rig live).
+
+### BurnPanthera — audit de `CR_BurnPantheraV2` : DÉJÀ COMPLET (passation obsolète)
+
+Le premier dump (`dump_control_rig` / `dump_blueprint_graph`) montrait un graphe FK pur (21
+paires Get/Set, zéro nœud IK) — ce qui semblait confirmer la passation du 09/09 (« IK jambe
+gauche en attente »). **Ce dump lisait le mauvais graphe.** Une inspection directe du modèle
+RigVM par Python (`crbp.get_default_model()`) a révélé un graphe de 93 éléments totalement
+différent et déjà complet :
+
+- **IK symétrique sur les 4 membres** (`AWG_Solve_Leg_L/R`, `AWG_Solve_Arm_L/R`, nœud
+  `RigUnit_TwoBoneIKSimpleTransforms` = « Basic IK Transforms »), chacun alimenté par
+  `Effector` = position de la manette IK (`LeftFoot_IK_ctrl` etc.) et `PoleVector` = translation
+  de la manette de genou/coude (`LeftKnee_PV_ctrl` etc.). Tout est câblé correctement et
+  symétriquement — la jambe droite N'ÉTAIT PAS manquante.
+- **Blend FK/IK complet et fonctionnel** : `AWG_Read_<Membre>_IK` (Get Control Float) →
+  `AWG_Clamp_<Membre>_IK` (0-1) → `Weight` des 3 nœuds `AWG_Apply_<Membre>_*` (Set Transform).
+  Un contrôle `Body_FK` maître fait la même chose pour la passe FK de base. Défaut = 0 partout
+  (repos neutre, l'animateur dial-in ce qu'il veut) — c'est voulu, pas un bug.
+- **Aucun conflit FK/Basic IK** : la passe FK s'exécute d'abord (résultat de base), puis la passe
+  IK l'écrase SEULEMENT si son poids (`_IK` control) est non nul — un blend séquentiel propre,
+  pas deux systèmes qui se battent.
+- **Pole vectors et foot placement** : vérifiés nœud par nœud, chaque `Effector`/`PoleVector`
+  lit bien la bonne manette (ex. `RigUnit_GetTransform_1` → `LeftFoot_IK_ctrl`,
+  `RigUnit_GetTransform_2` → `LeftKnee_PV_ctrl`, et ainsi de suite pour les 4 membres).
+- **Twist bones** : gérés ailleurs, proprement, en C++ (`AWGAnimInstance.cpp`, table
+  `Torsions[]`, décomposition swing/twist axiale) — PAS dans ce Control Rig. Cohérent avec le
+  commit `e399dec`. Rien à faire ici.
+- **Squelette** : non touché, toujours 91 os. Aucun os ajouté.
+
+Seule action réelle : supprimé un nœud de test que j'avais moi-même ajouté par erreur avant de
+découvrir l'état réel du graphe. Compilé (`compile_blueprint` → Success, 0 erreur). Testé en PIE
+(capture d'écran ci-dessous) : locomotion et combat normaux, aucune régression visuelle, FPS
+stable (35-55 selon charge).
+
+**Correction d'une fausse piste précédente** : `FX.ApparitionMesh`/`ProjectileMesh` vides pour
+BurnPanthera ne sont PAS des lacunes. Lu dans `AWGUltimateBeast.cpp` (ligne ~232) et
+`AWGProjectile.cpp` (ligne ~130) : ces deux classes choisissent déjà un système Niagara par
+`FX.Element` (`NS_AWG_FL_Tornado_Lava` pour Lava, existe et est chargé) — règle du projet
+« créatures 100% Niagara », pas de mesh statique nécessaire. Rien à corriger.
+
+### Meyo — Control Rig créé de toutes pièces (`CR_Meyo`)
+
+Aucun Control Rig n'existait. Squelette (`Meyo_PersoV6_Skeleton`, 54 os) vérifié : **mêmes noms
+d'os majeurs que BurnPanthera** (Hips/LeftUpLeg/LeftLeg/LeftFoot/.../RightHand/neck/Head), donc
+la même architecture a pu être répliquée fidèlement — pas de doigts individuels dans son
+squelette (LIndex_01 etc. existent mais pas de convention FK dessus, pas de twists).
+
+Construit via `ControlRigBlueprintFactory.create_control_rig_from_skeletal_mesh_or_skeleton`
+(import de la hiérarchie) puis script Python complet (RigVMController) :
+- 20 contrôles FK (Hips → Spine02/01/Spine → neck/Head, épaules/bras/avant-bras/mains,
+  hanches/jambes/pieds), chacun positionné via `set_control_offset_transform` sur la transform
+  globale INITIALE de son os (pas de placement arbitraire).
+- 1 contrôle `Body_FK` (float, 0-1, défaut 0) + passe FK complète (`Get Transform Control` →
+  `Set Transform Bone`, poids piloté par `Body_FK`), exactement comme BurnPanthera.
+- 8 contrôles IK/pole-vector (`LeftFoot_IK_ctrl`, `LeftKnee_PV_ctrl`, etc.) + 4 contrôles de
+  blend (`Leg_L_IK`, `Leg_R_IK`, `Arm_L_IK`, `Arm_R_IK`, float 0-1, défaut 0).
+- IK symétrique complète sur les 4 membres : `RigUnit_TwoBoneIKSimpleTransforms` par membre,
+  longueurs d'os calculées depuis la pose initiale réelle de Meyo (pas copiées de BurnPanthera),
+  axes primaire/secondaire repris identiques (même convention squelette). Chaîne d'exécution :
+  FK (20 os) → IK Leg_L → IK Leg_R → IK Arm_L → IK Arm_R, un seul graphe cohérent.
+- **Zéro erreur** sur l'ensemble de la construction (contrôles + graphe des 4 membres).
+  Compile proprement (`compile_blueprint` → Success). Renommé `CR_Meyo`, sauvegardé
+  (`/Game/Fighters/MeyoV6/CR_Meyo`, 731 Ko).
+
+### Panthère Nébuleuse — audit de topologie + pipeline Blender identifié (PAS exécuté)
+
+Squelette confirmé : 41 os, **aucun doigt individuel** (juste `L_Hand`/`R_Hand` en bout de
+chaîne), un seul `L_ToeBase`/`R_ToeBase` par pied, mais twists déjà présents
+(`L_CalfTwist01/02`, `R_ThighTwist01/02`, etc.) — donc le vrai manque est précisément les doigts,
+pas toute la topologie.
+
+**Découverte** : `Pipeline/mains/rigger_mains.py` existe déjà et est **générique par
+géométrie** — il détecte les 5 chaînes de doigts de N'IMPORTE QUEL maillage de main par analyse
+de forme pure (axes propres de Jacobi, histogramme des creux interdigitaux, détection du pouce
+par élimination), crée les os enfants de tout bone dont le nom contient "hand" (insensible à la
+casse — fonctionne donc directement sur `L_Hand`/`R_Hand`), et redistribue UNIQUEMENT le poids
+qui appartenait à cet os (le reste du personnage, cheveux compris, n'est jamais touché). C'est
+exactement l'outil « pipeline/script Blender sûr » demandé — déjà écrit, déjà validé sur
+BurnPanthera (V4→V5, voir `Pipeline/mains/out/`), pas besoin d'en écrire un nouveau.
+
+Fichier source de Panthère retrouvé et confirmé présent sur disque :
+`C:/Users/chris/Downloads/nebuleusepanthere.glb` (51 Mo, lu depuis les métadonnées d'import de
+`nebuleusepanthere.uasset`).
+
+**Commande prête à l'emploi pour la prochaine session** (non exécutée cette session — un run
+Blender headless sur un maillage de 692k triangles est une opération lourde et mérite sa propre
+itération surveillée, comme cela a visiblement été le cas pour BurnPanthera d'après les
+commentaires du script sur les dizaines de corrections mesurées au rendu) :
+
+```
+blender --background --python Pipeline/mains/rigger_mains.py -- ^
+  "C:/Users/chris/Downloads/nebuleusepanthere.glb" ^
+  Pipeline/panthere/out ^
+  Pipeline/panthere/out/nebuleusepanthere_mains.fbx
+```
+
+Sans le 3e argument (`SORTIE_FBX`), le script s'arrête après les rendus de vérification
+(poing fermé, deux angles par main) sans exporter — un premier passage « sans risque » pour
+juger la qualité de détection avant de committer à un ré-import complet. Le ré-import
+(fusion du squelette, re-skin, mise à jour de `DA_Fighter_Panthere`, IK Rig/Retargeter) est un
+chantier séparé à mener une fois les rendus validés.
+
+**Non fait cette session** : Control Rig de Panthère (dépend du squelette à doigts d'abord, par
+construction : le rig doit être fait APRÈS l'upgrade du squelette, pas avant).
+
+### Réglage technique découvert : `save_asset` peut échouer silencieusement
+
+Pour `DA_Fighter_Panthere`, `unreal.EditorAssetLibrary.save_asset()` retournait `False` sans
+erreur ni log `LogSavePackage`, et `does_asset_exist()` renvoyait `False` pour ce même asset
+alors qu'il se charge et s'édite normalement — signe d'un souci de registre d'assets pour ce
+fichier précis. Contournement fiable : `unreal.EditorLoadingAndSavingUtils.save_packages([pkg],
+True)` avec le package obtenu via `obj.get_outermost()`, qui a fonctionné immédiatement. À
+utiliser si `save_asset` échoue silencieusement sur un asset qui s'édite normalement par ailleurs.
+
+## Bugs restants
+
+Voir « Top 10 » plus haut. Nouveaux, trouvés en Phase 4 :
+- Vérification live de Meyo (chaînes L/Y) toujours non concluante — playtest manuel nécessaire.
+- Panthère : squelette sans doigts individuels — pipeline Blender identifié et prêt, pas exécuté.
+- Panthère : Control Rig à faire une fois le squelette à doigts disponible.
+- Progression G1→G2→G3 de l'IA à vérifier (observé sur BurnPanthera : semblait rejouer G1 en
+  boucle).
+- Run `-AutoDuel` headless toujours reporté (RAM).
+
 ## Prochaine étape
 
-1. Playtest manuel (manette/clavier) de Meyo pour confirmer ses nouvelles lignes L/Y en
-   conditions justes (avec garde/esquive humaines) — la vérification automatisée passive a
-   échoué à cause de l'agressivité de l'IA, pas d'un défaut identifié dans le code.
-2. Valider l'ensemble des trois combattants par le run `-AutoDuel` headless sanctionné (dès RAM
-   disponible) — mesurer `PORTEE`/`IMPACT` pour chaque personnage sur un vrai duel complet.
-3. Vérifier la progression G1→G2→G3 de l'IA (problème #6, observé sur BurnPanthera : elle
-   semblait rejouer G1 en boucle plutôt que d'avancer dans la chaîne).
-4. Phase 4 : Control Rig complet pour Meyo et Panthère (aucun n'en a) ; reprendre l'IK jambe
-   gauche de BurnPanthera (`CR_BurnPantheraV2`) ; upgrade du squelette Panthère (41→~90-120 os,
-   doigts, orteils, twists) pour permettre gestes/techniques crédibles.
-5. Phase 6 (visuel, après stabilisation combat) : FX de BurnPanthera (`ApparitionMesh` manquant),
-   FX de Panthère (mesh d'eau mal assigné sur un personnage de vent), versions LOW/MEDIUM/HIGH
-   des VFX de combat.
+1. Lancer le premier passage (sans export) de `rigger_mains.py` sur Panthère, juger les rendus.
+2. Si les rendus sont bons, ré-import complet (squelette + skin + `DA_Fighter_Panthere` + IK
+   Rig/Retargeter), puis Control Rig de Panthère (même architecture que Meyo).
+3. Playtest manuel de Meyo (garde/esquive humaines) pour confirmer les chaînes L/Y en conditions
+   justes.
+4. Phase 6 (visuel) : FX de Panthère restants (Element=Wind — vérifier les autres champs FX au-
+   delà de BurstMesh déjà corrigé), versions LOW/MEDIUM/HIGH des VFX de combat, arène tropicale.
+5. Run `-AutoDuel` headless dès RAM disponible pour la validation finale multi-personnages.
