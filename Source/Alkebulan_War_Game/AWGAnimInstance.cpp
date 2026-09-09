@@ -250,6 +250,12 @@ void FAWGAnimProxy::RepartirTorsions(FPoseContext& Output)
 		}
 		TorsionsSerie = Serie;
 		bTorsionsResolues = true;
+		// Une trace a la resolution, pas a chaque image : sans elle, on ne
+		// peut pas distinguer « le pilote tourne et ne trouve rien » de
+		// « le pilote ne tourne pas ». Sur le V5 elle annonce 0 sur 16, sur
+		// le V6 elle doit annoncer 16.
+		UE_LOG(LogTemp, Warning, TEXT("AWG_TORSIONS %d/%d os resolus"),
+			TorsionsResolues.Num(), (int32)UE_ARRAY_COUNT(Torsions));
 	}
 	if (TorsionsResolues.Num() == 0)
 	{
