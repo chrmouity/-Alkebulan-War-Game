@@ -61,6 +61,10 @@
         {
             "Name": "ECABridge",
             "Enabled": true
+        },
+        {
+            "Name": "UnrealMCP",
+            "Enabled": true
         }
     ]
 }

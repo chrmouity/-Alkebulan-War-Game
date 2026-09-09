@@ -8,6 +8,15 @@
         "BLENDER_PORT": "9876",
         "DISABLE_TELEMETRY": "true"
       }
+    },
+    "unreal-niagara": {
+      "command": "uv",
+      "args": [
+        "--directory",
+        "C:/Dev/External/unreal-mcp/Python",
+        "run",
+        "unreal_mcp_server.py"
+      ]
     }
   }
 }
