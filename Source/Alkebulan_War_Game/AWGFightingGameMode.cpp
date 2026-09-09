@@ -6,6 +6,7 @@
 #include "AWGFightingHUD.h"
 #include "AWGPlayerController.h"
 #include "AWGTerrain.h"
+#include "UnrealClient.h"          // FScreenshotRequest
 #include "EngineUtils.h"
 #include "GameFramework/PlayerStart.h"
 #include "Engine/DirectionalLight.h"
@@ -165,17 +166,35 @@ void AAWGFightingGameMode::BeginPlay()
 		// une attaque et une reaction.
 		if (FParse::Param(FCommandLine::Get(), TEXT("Shot")))
 		{
-			// La premiere serie a 11/16/21 s tombait encore sur l'ecran de
-			// selection : le duel automatique confirme a 2 s, puis la manche
-			// a son intro. On decale au-dela.
-			for (const float Delai : { 18.f, 24.f, 30.f })
+			// LA CAPTURE SUIT LA PHASE, PAS UN DELAI DEVINE. Deux series de
+			// delais fixes (11/16/21 puis 18/24/30) n'ont produit AUCUNE
+			// image : l'ecran de selection, l'intro de manche et le rythme
+			// de chargement varient d'un lancement a l'autre. On attend donc
+			// que le combat soit REELLEMENT en cours, puis on prend une
+			// image toutes les deux secondes et demie.
+			FTimerHandle ThShot;
+			GetWorldTimerManager().SetTimer(ThShot, [this]()
 			{
-				FTimerHandle ThShot;
-				GetWorldTimerManager().SetTimer(ThShot, [this]()
+				if (Phase != EAWGMatchPhase::Fighting)
 				{
-					GEngine->Exec(GetWorld(), TEXT("HighResShot 1280x720"));
-				}, Delai, false);
-			}
+					return;      // pas encore : on repassera
+				}
+				if (ImagesPrises >= 6)
+				{
+					return;
+				}
+				++ImagesPrises;
+				// PAS `HighResShot` : la commande console se declenche sans
+				// erreur dans un build -game et n'ecrit AUCUN fichier (six
+				// declenchements journalises, zero image sur le disque).
+				// L'API moteur, elle, ecrit un fichier nomme et le dit.
+				const FString Chemin = FPaths::ProjectSavedDir()
+					/ TEXT("Captures")
+					/ FString::Printf(TEXT("combat_%02d.png"), ImagesPrises);
+				FScreenshotRequest::RequestScreenshot(Chemin, false, false);
+				UE_LOG(LogAWG, Warning, TEXT("CAPTURE %d -> %s"),
+					ImagesPrises, *Chemin);
+			}, 2.5f, true, 6.f);
 		}
 
 		if (FParse::Param(FCommandLine::Get(), TEXT("TestNoyade")))
@@ -198,23 +217,42 @@ void AAWGFightingGameMode::BeginPlay()
 			}, 8.0f, false);
 		}
 
-		// The verification loop also drives the PLAYER: a full power chain
-		// every few seconds, so Meyo's water arts and her cinematic ultimate
-		// fire deterministically in front of the capture.
+		// The verification loop also drives the PLAYER: a chain attempt at a
+		// short, regular cadence, so Meyo's water arts and BurnPanthera's
+		// lava arts fire deterministically in front of the capture.
+		//
+		// MESURE DU 09/09 : a intervalle fixe de 5 s sans condition d'etat,
+		// ce declic tombait presque toujours pendant que Fighter1 etait en
+		// HitStun (l'IA adverse enchaine des series de 2-4 coups toutes les
+		// 0,30 s et ReceiveHit interrompt une attaque en cours sans armure).
+		// L'appel bufferisait alors l'entree, qui expirait avant le retour a
+		// l'etat neutre (fenetre de 0,2 s) : sur 130 s de duel, Fighter1 =
+		// BurnPanthera n'avait declenche AUCUNE attaque aboutie, contre 37
+		// pour l'IA. Le ComboChain n'y est pour rien (il est renseigne) — le
+		// declic devinait un rythme au lieu d'attendre une ouverture reelle.
+		// On verifie donc l'etat avant de tirer, a un rythme assez serre
+		// pour saisir les fenetres neutres que l'IA laisse volontairement
+		// (posture Souffle) sans pour autant spammer une entree qui serait
+		// de toute facon ignoree hors etat neutre.
 		FTimerHandle ThPower;
 		GetWorldTimerManager().SetTimer(ThPower, [this]()
 		{
-			if (Fighter1 && !Fighter1->IsDead() && Phase == EAWGMatchPhase::Fighting)
+			if (!Fighter1 || Fighter1->IsDead() || Phase != EAWGMatchPhase::Fighting)
 			{
-				// Alternate the basic string and the power chain so every
-				// capture session exercises both attack families.
-				static bool bFlip = false;
-				bFlip = !bFlip;
-				Fighter1->StartChain(bFlip ? EAWGChain::Basic : EAWGChain::Power);
-				UE_LOG(LogAWG, Warning, TEXT("AutoDuel: joueur declenche %s"),
-					bFlip ? TEXT("combo G") : TEXT("art L"));
+				return;
 			}
-		}, 5.0f, true);
+			if (Fighter1->GetFighterState() != EAWGFighterState::Neutral)
+			{
+				return;      // tirer maintenant ne ferait que bufferiser dans le vide
+			}
+			// Alternate the basic string and the power chain so every
+			// capture session exercises both attack families.
+			static bool bFlip = false;
+			bFlip = !bFlip;
+			Fighter1->StartChain(bFlip ? EAWGChain::Basic : EAWGChain::Power);
+			UE_LOG(LogAWG, Warning, TEXT("AutoDuel: joueur declenche %s"),
+				bFlip ? TEXT("combo G") : TEXT("art L"));
+		}, 0.4f, true);
 	}
 }
 

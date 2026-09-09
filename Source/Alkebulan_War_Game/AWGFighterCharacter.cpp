@@ -1884,6 +1884,8 @@ void AAWGFighterCharacter::UpdateAttack(float DeltaTime)
 			const float ClashDist = FVector::Dist2D(GetActorLocation(), Opponent->GetActorLocation());
 			if (ClashDist <= FMath::Max(ActiveAttackData.Range, 260.f))
 			{
+				UE_LOG(LogAWG, Warning, TEXT("CLASH %s <-> %s dist=%.0f"),
+					*GetName(), *Opponent->GetName(), ClashDist);
 				const FVector Mid = (GetActorLocation() + Opponent->GetActorLocation()) * 0.5f
 					+ FVector(0.f, 0.f, 60.f);
 				OnClash(Opponent, Mid);
@@ -1916,6 +1918,22 @@ void AAWGFighterCharacter::UpdateAttack(float DeltaTime)
 			// le membre doit reellement atteindre la capsule adverse (90 u de
 			// rayon + tolerance), en plus de la portee de la ligne de frame data
 			const bool bContact = (MeilleureDist < 175.f) || (Dist <= ActiveAttackData.Range * 0.55f);
+			// POURQUOI CE COUP NE PORTE PAS. Mesure du 09/09 : sur 21 impacts
+			// d'une partie, TOUS venaient de Meyo et aucun de BurnPanthera —
+			// ses effets de lave ne pouvaient donc pas apparaitre, le code qui
+			// les joue n'etant jamais atteint. Sans cette trace on ne sait pas
+			// laquelle des trois conditions echoue.
+			if (!bHitApplied)
+			{
+				UE_LOG(LogAWG, Warning,
+					TEXT("PORTEE %s : dist %.0f / portee %.0f | face %.2f | "
+						 "membre %.0f -> %s%s%s"),
+					*GetName(), Dist, ActiveAttackData.Range, Facing,
+					MeilleureDist,
+					Dist <= ActiveAttackData.Range ? TEXT("") : TEXT("TROP LOIN "),
+					Facing > 0.2f ? TEXT("") : TEXT("MAL ORIENTE "),
+					bContact ? TEXT("contact") : TEXT("PAS DE CONTACT"));
+			}
 			if (Dist <= ActiveAttackData.Range && Facing > 0.2f && bContact)
 			{
 				bHitApplied = true;

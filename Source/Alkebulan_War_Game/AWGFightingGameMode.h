@@ -50,6 +50,9 @@ public:
 	UPROPERTY(BlueprintReadOnly, Category = "AWG")
 	EAWGMatchPhase Phase = EAWGMatchPhase::Intro;
 
+	/** Captures deja prises par -Shot, pour ne pas en faire une par tick. */
+	int32 ImagesPrises = 0;
+
 	UPROPERTY(BlueprintReadOnly, Category = "AWG")
 	float RoundTimeRemaining = 99.f;
 
