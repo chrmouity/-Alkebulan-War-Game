@@ -465,3 +465,6 @@ Commit technique de cette reprise : **a8fca8d** — VFX: brancher les materiaux 
 
 ## CHECKPOINT PRIORITAIRE — 08/09/2026 — mains, pondération, rig et Control Rig
 Lire désormais ProjectDocs/REPRISE_ASTRA_RIG_2026-09-08.md en premier : état détaillé, solutions proposées, acceptation et prompt pour Opus 5. Base inspectée cc48e4d. Audit Blender en lecture seule terminé : V4 74 689 sommets, 149 998 faces, 24 os, zéro sommet sans poids; 38 464 sommets dominés par Head entre Z=1,076 et 1,700 m. Le nombre seul ne démontre pas une mauvaise pondération anatomique. Preuve versionnée dans ProjectDocs/Checks/BurnPanthera_weights_2026-09-08.json. Mains et rig enrichi non encore réalisés. Préserver les travaux terrain/IA/arène préexistants non commités. Les anciennes comparaisons FPS ne démontrent pas une régression : Opus rapporte ±4–5 FPS entre lancements identiques; exiger un A/B contemporain.
+
+## Checkpoint prioritaire 09/09 — Astra
+Lire ProjectDocs/REPRISE_ASTRA_2026-09-09.md : 20 FK et 4 IK neutralisés; persistance vérifiée, exécution réelle sur trois poses / 56 os / écart 0. V6 non importé, pilotes de torsion encore requis. Les rendus inspectés montrent des doigts, contrairement à l'ancien verdict de moufle. Rapport et prompt de reprise complets dans ce nouveau fichier.

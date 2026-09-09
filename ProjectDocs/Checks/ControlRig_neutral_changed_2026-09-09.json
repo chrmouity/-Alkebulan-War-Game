@@ -1,0 +1,183 @@
+{
+  "asset": "/Game/Fighters/BurnPanthera/CR_BurnPantheraV2",
+  "ok": true,
+  "writes": [
+    {
+      "pin": "RigUnit_SetTransform.Weight",
+      "kind": "FK",
+      "before": "1.000000",
+      "after": "0.000000",
+      "changed": true
+    },
+    {
+      "pin": "Set Transform.Weight",
+      "kind": "FK",
+      "before": "1.000000",
+      "after": "0.000000",
+      "changed": true
+    },
+    {
+      "pin": "Set Transform_1.Weight",
+      "kind": "FK",
+      "before": "1.000000",
+      "after": "0.000000",
+      "changed": true
+    },
+    {
+      "pin": "Set Transform_2.Weight",
+      "kind": "FK",
+      "before": "1.000000",
+      "after": "0.000000",
+      "changed": true
+    },
+    {
+      "pin": "Set Transform_3.Weight",
+      "kind": "FK",
+      "before": "1.000000",
+      "after": "0.000000",
+      "changed": true
+    },
+    {
+      "pin": "Set Transform_4.Weight",
+      "kind": "FK",
+      "before": "1.000000",
+      "after": "0.000000",
+      "changed": true
+    },
+    {
+      "pin": "Set Transform_5.Weight",
+      "kind": "FK",
+      "before": "1.000000",
+      "after": "0.000000",
+      "changed": true
+    },
+    {
+      "pin": "Set Transform_6.Weight",
+      "kind": "FK",
+      "before": "1.000000",
+      "after": "0.000000",
+      "changed": true
+    },
+    {
+      "pin": "Set Transform_7.Weight",
+      "kind": "FK",
+      "before": "1.000000",
+      "after": "0.000000",
+      "changed": true
+    },
+    {
+      "pin": "Set Transform_8.Weight",
+      "kind": "FK",
+      "before": "1.000000",
+      "after": "0.000000",
+      "changed": true
+    },
+    {
+      "pin": "Set Transform_9.Weight",
+      "kind": "FK",
+      "before": "1.000000",
+      "after": "0.000000",
+      "changed": true
+    },
+    {
+      "pin": "Set Transform_10.Weight",
+      "kind": "FK",
+      "before": "1.000000",
+      "after": "0.000000",
+      "changed": true
+    },
+    {
+      "pin": "Set Transform_11.Weight",
+      "kind": "FK",
+      "before": "1.000000",
+      "after": "0.000000",
+      "changed": true
+    },
+    {
+      "pin": "Set Transform_12.Weight",
+      "kind": "FK",
+      "before": "1.000000",
+      "after": "0.000000",
+      "changed": true
+    },
+    {
+      "pin": "Set Transform_13.Weight",
+      "kind": "FK",
+      "before": "1.000000",
+      "after": "0.000000",
+      "changed": true
+    },
+    {
+      "pin": "Set Transform_14.Weight",
+      "kind": "FK",
+      "before": "1.000000",
+      "after": "0.000000",
+      "changed": true
+    },
+    {
+      "pin": "Set Transform_15.Weight",
+      "kind": "FK",
+      "before": "1.000000",
+      "after": "0.000000",
+      "changed": true
+    },
+    {
+      "pin": "Set Transform_16.Weight",
+      "kind": "FK",
+      "before": "1.000000",
+      "after": "0.000000",
+      "changed": true
+    },
+    {
+      "pin": "Set Transform_17.Weight",
+      "kind": "FK",
+      "before": "1.000000",
+      "after": "0.000000",
+      "changed": true
+    },
+    {
+      "pin": "Set Transform_18.Weight",
+      "kind": "FK",
+      "before": "1.000000",
+      "after": "0.000000",
+      "changed": true
+    },
+    {
+      "pin": "TwoBoneIKSimplePerItem.Weight",
+      "kind": "IK",
+      "before": "1.000000",
+      "after": "0.000000",
+      "changed": true
+    },
+    {
+      "pin": "RigUnit_TwoBoneIKSimplePerItem.Weight",
+      "kind": "IK",
+      "before": "1.000000",
+      "after": "0.000000",
+      "changed": true
+    },
+    {
+      "pin": "RigUnit_TwoBoneIKSimplePerItem_1.Weight",
+      "kind": "IK",
+      "before": "1.000000",
+      "after": "0.000000",
+      "changed": true
+    },
+    {
+      "pin": "RigUnit_TwoBoneIKSimplePerItem_2.Weight",
+      "kind": "IK",
+      "before": "1.000000",
+      "after": "0.000000",
+      "changed": true
+    }
+  ],
+  "compile_requested": true,
+  "evaluation_api": [
+    "create_control_rig",
+    "generated_class",
+    "get_debugged_control_rig",
+    "get_debugged_rig_vm_host",
+    "get_or_create_controller"
+  ],
+  "changed_count": 24
+}

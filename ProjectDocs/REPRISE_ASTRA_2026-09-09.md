@@ -1,0 +1,35 @@
+# REPRISE ASTRA — 09/09/2026 — Control Rig neutre vérifié
+
+Base : 2bfa119, après les commits Opus du 09/09. Ce checkpoint prend priorité sur REPRISE_ASTRA_RIG_2026-09-08.md. Travail local dans C:/Dev/Unreal Projects/Alkebulan_War_Game; scripts, asset et preuves versionnés, accessibles au prochain agent dans ce même dépôt.
+
+## Correction effectuée
+CR_BurnPantheraV2 imposait non seulement quatre IK, mais aussi vingt transformations FK avant ces IK. Neutraliser les quatre solveurs seuls n'aurait donc pas suffi à préserver une animation entrante. Les 24 broches Weight non connectées passent de 1 à 0 par défaut. Aucun contrôle, os ou lien n'est supprimé. Aucun branchement dans le jeu n'est ajouté. Pour animer avec les contrôles, il faudra désormais activer explicitement les poids pertinents; les déplacements de contrôles seuls sont volontairement sans effet par défaut.
+
+Script : Pipeline/rig/neutraliser_par_defaut.py. Il refuse un nombre inattendu de nœuds ou un poids déjà piloté par un lien. Sauvegarde avant mutation dans Saved/AuditRig20260909/CR_BurnPantheraV2_before_neutral.uasset; le commit précédent fournit aussi le retour arrière. Le script n'est pas un bouton de changement de mode : il rétablit les valeurs neutres et ne doit pas être rejoué aveuglément après création de commandes IK/FK.
+
+## Preuves
+- 20 FK + 4 IK mis à zéro, asset sauvegardé.
+- Nouveau processus Unreal : 24 poids relus à zéro, zéro modification supplémentaire.
+- Pipeline/rig/verifier_neutralite.py crée une instance du rig et exécute réellement Forwards Solve. Trois poses distinctes avec translations et rotations de Hips, Head, mains et pieds; comparaison des transformations des 56 os : erreur maximale 0,0 dans les trois cas.
+- Les sources UE confirment les retours précoces à Weight nul dans RigUnit_SetTransform.cpp et RigUnit_TwoBoneIKSimple.cpp.
+- Pas d'erreur Python ou RigVM observée dans le journal de la dernière exécution. Les commandlets sortent cependant à 1 à cause des erreurs PACKAGE_FILE_TAG sur des assets anciens du projet; ne pas présenter le lancement entier comme exempt d'erreurs.
+- Preuves versionnées : ProjectDocs/Checks/ControlRig_neutral_changed_2026-09-09.json, ControlRig_neutral_reload_2026-09-09.json, ControlRig_neutral_execution_2026-09-09.json.
+
+Pièges reproduits et corrigés : Blueprint.Status est protégé dans cette version Python; ne pas annoncer un statut lu. L'événement se nomme Forwards Solve, pas BeginExecution (confirmé dans RigUnit_BeginExecution.h). La première tentative d'exécution avec ce dernier nom a échoué; elle ne constitue pas une preuve de neutralité.
+
+## Mains : diagnostic révisé sur image
+Le rendu existant Pipeline/mains/out/main_LeftHand_dessus.png montre quatre doigts et un pouce distincts. L'ancien verdict de moufle n'est donc pas une base suffisante pour supprimer et reconstruire la main. Astra a inspecté ce rendu et LeftHand_poing_profil.png; aucune nouvelle topologie n'a été créée dans cette reprise. Vérifier désormais les espaces entre doigts, le placement du pouce et les déformations sur le modèle effectivement joué. Le rendu de poing présente des facettes et un pouce restant ouvert : un facteur d'étirement x4 ne constitue pas, seul, une acceptation anatomique.
+
+## V6 : bénéfice des torsions conditionnel
+La passation complète précise que le jeu utilise V5; V6 à 90 os n'est pas importé. Pipeline/mains/mesurer_volume.py anime explicitement Twist1 à angle/3 et Twist2 à 2*angle/3. rigger_corps.py ajoute ces os comme enfants du segment et exporte sans animation. Le gain de rayon mesuré concerne donc des torsions pilotées; l'import des seuls os ne garantit pas ce bénéfice en jeu. Inspecter les pistes et implémenter un pilote ou une cuisson des rotations avant toute bascule V6. Distinguer flexion et torsion axiale : ne pas recopier aveuglément toute la rotation du poignet sur les os de torsion.
+
+## Suite technique précise
+1. Créer un contrôle explicite d'influence par membre, avec poids initial nul, et une influence FK distincte. Ne pas appliquer simplement FK=1-IK : à IK=0 les FK statiques écraseraient à nouveau le clip. Prévoir un mode de suivi de la pose entrante et une correspondance des contrôles avant activation pour éviter un saut.
+2. Tester chaque membre séparément à 0, puis 1 et lors du mélange, avec pose initiale non neutre. La neutralité actuelle est vérifiée; l'activation, le contact et les changements IK/FK ne le sont pas encore.
+3. Auditer les transformations de repos et les pistes V5/V6. Préparer V6 comme candidat, puis comparer les 46 clips avant/après toute évolution du squelette partagé. Ajouter le pilote de torsion ou baker les pistes nécessaires avant la bascule du maillage jouable.
+4. Corriger la fermeture du pouce et les défauts de peau sur une copie; inspecter main ouverte/poing/griffe/opposition. Pas de remodélisation complète sur la foi du diagnostic de densité ancien.
+5. Valider la séquence féline basse, torsion, changement d'appui, coup de pied tournant et réception dans le jeu; tester ensuite les véritables attaques avec les VFX.
+6. Conserver le terrain/IA Opus, Meyo et Panthère. Niagara lave noire et traînée : jugement visuel encore nécessaire. A/B performance contemporain uniquement; pas de promesse fondée sur le nombre d'os.
+
+## Prompt pour Opus 5
+Reprends le dépôt local et lis ce checkpoint avant les anciens rapports. Astra a neutralisé 20 FK et 4 IK dans CR_BurnPantheraV2; relecture persistante et exécution réelle sur trois poses, 56 os, écart nul. Les contrôles ne déforment plus par défaut, et le rig n'a pas été branché au jeu par Astra. Prochaine étape : influences explicites et correspondance à la pose avant activation, puis pilotes de torsion V6 et validation des clips. Ne confonds pas les 90 os hors jeu avec le V5 actuellement joué. Les rendus disponibles montrent des doigts : vérifie le modèle avant toute reconstruction des mains. Le test de volume V6 anime manuellement les twists; reproduis ce pilotage correctement en jeu ou par cuisson. Tiens ce rapport à jour sur disque, présente les résultats directement à Chris et commite chaque correction vérifiée avec ses limites. Aucun accès distant ou envoi externe n'a été créé; tous les fichiers de reprise sont dans le projet local.
