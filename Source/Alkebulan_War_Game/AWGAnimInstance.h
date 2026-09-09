@@ -59,6 +59,38 @@ struct FAWGLecteur
 	bool EstValide() const { return Clip != nullptr; }
 };
 
+/**
+ * Une torsion : quel os la porte, de quel roulis il herite, et combien.
+ *
+ * POURQUOI UN PILOTE EST NECESSAIRE
+ *
+ * Les seize os de torsion du rig (deux par segment de membre) sont des
+ * ENFANTS du segment, sans piste d'animation. Poses seuls, ils ne bougent
+ * jamais et n'apportent donc rien — la mesure qui montrait l'effondrement
+ * du membre divise par quatre les faisait tourner A LA MAIN. C'est ce
+ * pilote qui reproduit ce mouvement en jeu.
+ *
+ * DEUX SENS OPPOSES, ET C'EST L'ANATOMIE QUI LES IMPOSE
+ *
+ *   - Avant-bras et mollet : le roulis vient de l'EXTREMITE. La peau du
+ *     poignet tourne avec la main, celle du coude ne tourne pas. Les
+ *     torsions SUIVENT donc le roulis de l'os suivant, d'autant plus
+ *     qu'elles en sont proches.
+ *   - Bras et cuisse : le roulis vient de l'ARTICULATION AMONT. La peau
+ *     du coude suit l'avant-bras, celle de l'epaule est retenue par le
+ *     deltoide. Les torsions CONTRENT donc le roulis du segment, d'autant
+ *     plus qu'elles sont proches de l'epaule.
+ *
+ * Un seul reglage — `bContre` — separe les deux familles.
+ */
+struct FAWGTorsion
+{
+	FName Os;          // l'os de torsion a piloter
+	FName Source;      // l'os dont on lit le roulis
+	float Part = 0.f;  // fraction du roulis appliquee
+	bool bContre = false;
+};
+
 /** Le proxy : il tourne hors du fil de jeu, il ne touche a rien d'autre. */
 USTRUCT()
 struct FAWGAnimProxy : public FAnimInstanceProxy
@@ -79,6 +111,23 @@ struct FAWGAnimProxy : public FAnimInstanceProxy
 	float Fondu = 1.f;          // 1 = entierement sur l'entrant
 	float FonduDuree = 0.15f;
 	bool bLocomotion = false;   // le fondu suit la vitesse, pas le temps
+
+private:
+	/**
+	 * Repartit le roulis sur les os de torsion, apres le melange des poses.
+	 *
+	 * Sans effet si le squelette n'en porte pas : le maillage joue
+	 * aujourd'hui (V5) n'a que les doigts. La fonction se tait alors au lieu
+	 * d'avertir, pour que l'arrivee du V6 n'exige aucun autre changement.
+	 */
+	void RepartirTorsions(FPoseContext& Output);
+
+	/** Indices resolus une fois par squelette. Vide = pas de torsions. */
+	TArray<TPair<FCompactPoseBoneIndex, FCompactPoseBoneIndex>> TorsionsResolues;
+	TArray<const FAWGTorsion*> TorsionsReglages;
+	/** Sur quel squelette la resolution a ete faite. */
+	uint16 TorsionsSerie = 0;
+	bool bTorsionsResolues = false;
 };
 
 UCLASS()

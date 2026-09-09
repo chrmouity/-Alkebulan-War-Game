@@ -21,6 +21,89 @@ namespace AWGAnim
 		TEXT("1 = les clips se fondent l'un dans l'autre au lieu de couper net"));
 
 	bool FonduActif() { return bFondu; }
+
+	// Actif par defaut, et c'est sans risque : le maillage joue aujourd'hui
+	// (V5) ne porte pas d'os de torsion, le pilote ne trouve rien et se tait.
+	// Il prendra effet le jour ou le V6 sera importe, sans autre changement.
+	static bool bTorsions = true;
+	static FAutoConsoleVariableRef CVarTorsions(
+		TEXT("awg.Torsions"), bTorsions,
+		TEXT("1 = le roulis se repartit sur les os de torsion des membres"));
+
+	bool TorsionsActives() { return bTorsions; }
+}
+
+namespace
+{
+	/**
+	 * L'AXE DES MEMBRES DE CE SQUELETTE.
+	 *
+	 * Mesure le 09/09 sur les quatre chaines : la translation locale de l'os
+	 * enfant, dans le repere de son parent, vaut (0,-1,0) — unanimement. Ce
+	 * n'est PAS la convention du mannequin Epic (1,0,0), qui etait posee dans
+	 * le Control Rig et qui aurait vrille les membres.
+	 */
+	const FVector AxeMembre(0.f, -1.f, 0.f);
+
+	/**
+	 * La part AXIALE d'une rotation : sa composante autour de l'axe donne.
+	 *
+	 * C'est la decomposition swing/twist, et elle est indispensable ici.
+	 * Recopier telle quelle la rotation du poignet sur l'avant-bras
+	 * vrillerait le membre chaque fois que la main se PLIE, alors que seul
+	 * son ROULIS doit se propager. On projette donc la partie vectorielle du
+	 * quaternion sur l'axe et on renormalise : ce qui reste est le roulis pur.
+	 *
+	 * Cas degenere : quand la rotation approche 180 degres hors axe, la
+	 * projection tend vers zero et le quaternion n'est plus normalisable. On
+	 * rend alors l'identite — aucune torsion plutot qu'une torsion inventee.
+	 */
+	FQuat PartieAxiale(const FQuat& Q, const FVector& Axe)
+	{
+		const FVector Vec(Q.X, Q.Y, Q.Z);
+		const FVector Proj = FVector::DotProduct(Vec, Axe) * Axe;
+		FQuat T(Proj.X, Proj.Y, Proj.Z, Q.W);
+		const float Norme = T.SizeSquared();
+		if (Norme < KINDA_SMALL_NUMBER)
+		{
+			return FQuat::Identity;
+		}
+		T.Normalize();
+		return T;
+	}
+
+	/**
+	 * La table des torsions. Les noms sont ceux poses par rigger_corps.py.
+	 *
+	 * Les fractions suivent la position de l'os le long du segment — 1/3 et
+	 * 2/3 — parce que c'est la seule repartition qui rende le champ de
+	 * rotation LINEAIRE le long du membre. Un os assis a 2/3 qui ne tournerait
+	 * que de la moitie du roulis creerait du cisaillement a chaque gradient
+	 * de poids : mesure faite, le pic d'etirement passait de x1,66 a x2,11.
+	 */
+	const FAWGTorsion Torsions[] = {
+		// avant-bras : le roulis vient de la main, il croit vers le poignet
+		{ TEXT("LeftForeArmTwist1"),  TEXT("LeftHand"),      1.f / 3.f, false },
+		{ TEXT("LeftForeArmTwist2"),  TEXT("LeftHand"),      2.f / 3.f, false },
+		{ TEXT("RightForeArmTwist1"), TEXT("RightHand"),     1.f / 3.f, false },
+		{ TEXT("RightForeArmTwist2"), TEXT("RightHand"),     2.f / 3.f, false },
+		// mollet : le roulis vient du pied
+		{ TEXT("LeftLegTwist1"),      TEXT("LeftFoot"),      1.f / 3.f, false },
+		{ TEXT("LeftLegTwist2"),      TEXT("LeftFoot"),      2.f / 3.f, false },
+		{ TEXT("RightLegTwist1"),     TEXT("RightFoot"),     1.f / 3.f, false },
+		{ TEXT("RightLegTwist2"),     TEXT("RightFoot"),     2.f / 3.f, false },
+		// bras : la peau de l'epaule est retenue, on CONTRE d'autant plus
+		// qu'on en est proche
+		{ TEXT("LeftArmTwist1"),      TEXT("LeftArm"),       2.f / 3.f, true },
+		{ TEXT("LeftArmTwist2"),      TEXT("LeftArm"),       1.f / 3.f, true },
+		{ TEXT("RightArmTwist1"),     TEXT("RightArm"),      2.f / 3.f, true },
+		{ TEXT("RightArmTwist2"),     TEXT("RightArm"),      1.f / 3.f, true },
+		// cuisse : meme raison a la hanche
+		{ TEXT("LeftUpLegTwist1"),    TEXT("LeftUpLeg"),     2.f / 3.f, true },
+		{ TEXT("LeftUpLegTwist2"),    TEXT("LeftUpLeg"),     1.f / 3.f, true },
+		{ TEXT("RightUpLegTwist1"),   TEXT("RightUpLeg"),    2.f / 3.f, true },
+		{ TEXT("RightUpLegTwist2"),   TEXT("RightUpLeg"),    1.f / 3.f, true },
+	};
 }
 
 void FAWGLecteur::Avancer(float Delta)
@@ -107,6 +190,7 @@ bool FAWGAnimProxy::Evaluate(FPoseContext& Output)
 	if (Fondu >= 1.f || !Sortant.EstValide())
 	{
 		Echantillonner(Entrant, Output);
+		RepartirTorsions(Output);
 		return true;
 	}
 
@@ -122,7 +206,85 @@ bool FAWGAnimProxy::Evaluate(FPoseContext& Output)
 		PoseSortante.CustomAttributes);
 	// Poids du PREMIER argument : Fondu monte de 0 a 1 vers l'entrant.
 	FAnimationRuntime::BlendTwoPosesTogether(A, B, Fondu, Sortie);
+	// APRES le melange, jamais avant : la torsion se calcule sur la pose
+	// finalement retenue, sinon elle serait elle-meme melangee et diluee.
+	RepartirTorsions(Output);
 	return true;
+}
+
+void FAWGAnimProxy::RepartirTorsions(FPoseContext& Output)
+{
+	if (!AWGAnim::TorsionsActives())
+	{
+		return;
+	}
+	const FBoneContainer& Os = Output.Pose.GetBoneContainer();
+
+	// La resolution des noms coute cher ; on la fait une fois par squelette.
+	// Le numero de serie du conteneur change quand le maillage change, ce qui
+	// suffit a declencher une nouvelle resolution — y compris le jour ou le
+	// V6, porteur des torsions, remplacera le V5 qui n'en a pas.
+	const uint16 Serie = Os.GetSerialNumber();
+	if (!bTorsionsResolues || Serie != TorsionsSerie)
+	{
+		TorsionsResolues.Reset();
+		TorsionsReglages.Reset();
+		for (const FAWGTorsion& T : Torsions)
+		{
+			const int32 IdxOs = Os.GetPoseBoneIndexForBoneName(T.Os);
+			const int32 IdxSrc = Os.GetPoseBoneIndexForBoneName(T.Source);
+			if (IdxOs == INDEX_NONE || IdxSrc == INDEX_NONE)
+			{
+				continue;      // squelette sans torsions : on se tait
+			}
+			const FCompactPoseBoneIndex C1 =
+				Os.MakeCompactPoseIndex(FMeshPoseBoneIndex(IdxOs));
+			const FCompactPoseBoneIndex C2 =
+				Os.MakeCompactPoseIndex(FMeshPoseBoneIndex(IdxSrc));
+			if (C1.GetInt() == INDEX_NONE || C2.GetInt() == INDEX_NONE)
+			{
+				continue;      // os absent du LOD courant
+			}
+			TorsionsResolues.Emplace(C1, C2);
+			TorsionsReglages.Add(&T);
+		}
+		TorsionsSerie = Serie;
+		bTorsionsResolues = true;
+	}
+	if (TorsionsResolues.Num() == 0)
+	{
+		return;
+	}
+
+	for (int32 i = 0; i < TorsionsResolues.Num(); ++i)
+	{
+		const FCompactPoseBoneIndex IdxOs = TorsionsResolues[i].Key;
+		const FCompactPoseBoneIndex IdxSrc = TorsionsResolues[i].Value;
+		const FAWGTorsion& T = *TorsionsReglages[i];
+
+		// Le roulis de la source EXPRIME DANS LE REPERE DE SON PARENT :
+		// Pose = Delta * Repos, donc Delta = Pose * Repos^-1. C'est bien ce
+		// repere qu'il faut, puisque l'os de torsion est frere de la source
+		// (tous deux enfants du meme segment) : leurs rotations se composent
+		// dans le meme espace.
+		const FQuat Repos = Os.GetRefPoseTransform(IdxSrc).GetRotation();
+		const FQuat Pose = Output.Pose[IdxSrc].GetRotation();
+		const FQuat Delta = Pose * Repos.Inverse();
+
+		FQuat Roulis = PartieAxiale(Delta, AxeMembre);
+		if (T.bContre)
+		{
+			Roulis = Roulis.Inverse();
+		}
+		// Slerp depuis l'identite : c'est la facon correcte de prendre une
+		// FRACTION d'une rotation. Multiplier l'angle a la main donnerait un
+		// resultat faux des que l'axe n'est pas exactement l'axe du membre.
+		const FQuat Applique = FQuat::Slerp(FQuat::Identity, Roulis, T.Part);
+
+		const FTransform& ReposOs = Os.GetRefPoseTransform(IdxOs);
+		Output.Pose[IdxOs].SetRotation(Applique * ReposOs.GetRotation());
+		Output.Pose[IdxOs].NormalizeRotation();
+	}
 }
 
 // ------------------------------------------------------------- instance
