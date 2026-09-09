@@ -30,11 +30,19 @@ SQUELETTE = '/Game/Fighters/BP/SK_BurnPantheraV4_Skeleton'
 # appartiennent a Meyo ou sont des restes d'import : on n'y touche pas.
 CLIPS = ['BPANIM_Poing1', 'BPANIM_Poing2', 'BPANIM_FrappeMagma1',
          'BPANIM_FrappeMagma2', 'BPANIM_FrappeMagma3', 'BPANIM_Balayage',
-         'BPANIM_CoupDeGrace', 'BPANIM_EruptionFinale', 'BPANIM_BondAvant']
+         'BPANIM_CoupDeGrace', 'BPANIM_EruptionFinale', 'BPANIM_BondAvant',
+         # La sequence felinne porte un coup de pied tournant : elle doit
+         # trainer du magma comme les autres frappes. L'oublier apres l'avoir
+         # authoree serait exactement le defaut qu'on vient de corriger.
+         'BPANIM_SequenceFeline']
 MEMBRES = ['LeftHand', 'RightHand', 'LeftFoot', 'RightFoot']
 # Fenetre : un peu plus large que la fenetre de degats (0,30 a 0,60) pour
 # que la trainee amorce avant l'impact et s'eteigne apres.
 DEBUT, FIN = 0.22, 0.72
+# La sequence felinne dure 3,3 s et son coup tombe aux deux tiers, pas au
+# milieu : une fenetre unique pour tous les clips ferait trainer le magma
+# pendant sa mise en place.
+FENETRES = {'BPANIM_SequenceFeline': (0.52, 0.78)}
 
 r = {'clips': {}, 'erreurs': []}
 EAL = unreal.EditorAssetLibrary
@@ -75,6 +83,7 @@ try:
             r['erreurs'].append('clip absent : ' + nom)
             continue
         duree = anim.get_play_length()
+        DEBUT_C, FIN_C = FENETRES.get(nom, (DEBUT, FIN))
         # LES PISTES SONT EN MINUSCULES (`lefthand`) alors que les os du
         # squelette sont en casse mixte (`LeftHand`). Unreal compare les FName
         # sans tenir compte de la casse, mais un test d'appartenance Python y
@@ -116,7 +125,7 @@ try:
             precedent = None
             N = 12
             for i in range(N + 1):
-                t = duree * (DEBUT + (FIN - DEBUT) * i / float(N))
+                t = duree * (DEBUT_C + (FIN_C - DEBUT_C) * i / float(N))
                 try:
                     p = pose_composant(os_nom, t)
                 except Exception:
@@ -152,7 +161,7 @@ try:
         etat = None
         try:
             etat = unreal.AnimationLibrary.add_animation_notify_state_event(
-                anim, 'AWG_Trainee', duree * DEBUT, duree * (FIN - DEBUT),
+                anim, 'AWG_Trainee', duree * DEBUT_C, duree * (FIN_C - DEBUT_C),
                 unreal.AWGLimbTrailNotify)
         except Exception as ex:
             r['erreurs'].append('%s : pose refusee : %s' % (nom, str(ex)[:160]))

@@ -1471,6 +1471,32 @@ void UAWGFXComponent::OnHitLanded(const FVector& WorldLocation)
 {
 	const bool bWater = (FX.Element == EAWGElement::Water);
 
+	// TRACE D'IMPACT. Chris ne voit ni feu ni lave en jeu alors que le chemin
+	// existe. Trois causes ont ete eliminees par lecture : son element vaut
+	// bien Lava (3, lu au journal), aucun effet de vent n'est atteignable
+	// (les deux sont gardes par Element == Wind), et awg.CoupeFX vaut 0.
+	// Reste a savoir si les systemes se CREENT. Sans cette trace on ne peut
+	// pas distinguer « rien ne se cree » de « ca se cree et ca ne rend rien »
+	// — et ces deux pannes n'ont pas la meme correction.
+	{
+		static const TCHAR* Noms[] = {
+			TEXT("/Game/AWG/VFX/NS_AWG_FL_AOE_Shockwave.NS_AWG_FL_AOE_Shockwave"),
+			TEXT("/Game/AWG/VFX/NS_AWG_FL_Hit.NS_AWG_FL_Hit"),
+			TEXT("/Game/AWG/VFX/NS_AWG_FL_Impact_Volcanic.NS_AWG_FL_Impact_Volcanic"),
+		};
+		FString Etat;
+		for (const TCHAR* N : Noms)
+		{
+			const UNiagaraSystem* S = LoadObject<UNiagaraSystem>(nullptr, N);
+			Etat += FString::Printf(TEXT("%s=%s "),
+				*FString(N).RightChop(FString(N).Find(TEXT("NS_")) + 3),
+				S ? TEXT("charge") : TEXT("ABSENT"));
+		}
+		UE_LOG(LogAWG, Warning,
+			TEXT("IMPACT element=%d coupe=%d | %s"),
+			(int32)FX.Element, FXCoupe(0) || FXCoupe(1) ? 1 : 0, *Etat);
+	}
+
 	PlayFX(TEXT("impact_coup"), 1.0f, 1.0f);
 	if (bWater)
 	{
