@@ -497,3 +497,37 @@ strict demandé. Logs de diagnostic temporaires retirés après confirmation (`A
   est attendu au sol/impact.
 - Étendre la même vérification « anims propres, pas de contamination croisée » à Meyo et
   Panthère si un doute apparaît (non fait explicitement ce tour, faute de symptôme observé).
+
+### DÉCOUVERTE — l'impact feu/lave de BurnPanthera charge et s'exécute, mais ne rend RIEN à l'écran
+
+En reprenant un log de diagnostic déjà présent mais non commité dans `AWGFXComponent.cpp`
+(`OnHitLanded`, ajouté lors d'une session antérieure pour la même question), confirmé en jeu que
+son hypothèse de départ était vraie : coup porté en conditions réelles (contact + `[HIT]` +
+`element=3` (Lava) + `coupe=0`), et les **trois systèmes Niagara se chargent bien**
+(`NS_AWG_FL_AOE_Shockwave`, `NS_AWG_FL_Hit`, `NS_AWG_FL_Impact_Volcanic` tous `charge`, aucun
+`ABSENT`). Le code de spawn (`Jouer(...)`, `SpawnSystemAtLocation` + échelle + `Ephemere`) est
+correct à la lecture.
+
+**Test isolé, sans contrainte de timing** (pour éliminer l'hypothèse « fenêtre trop courte pour
+la capture ») : spawn direct de `NS_AWG_FL_Hit` via `spawn_niagara_effect` (acteur persistant,
+pas éphémère) juste devant BurnPanthera, à hauteur de poitrine, échelle x2 — **zéro particule
+visible à l'écran**, capture prise sans urgence de timing. Testé aussi en basculant les 6
+émetteurs du système de GPU vers CPU (`set_niagara_emitter_property`, modif mémoire non
+sauvegardée, revert immédiat après test) : **aucun changement, toujours invisible dans les deux
+cas**. La cible de simulation n'est donc PAS la cause — à écarter pour la suite.
+
+Le renderer (`NiagaraSpriteRendererProperties`, `enabled=true`, matériau
+`M_BPA_M_Impact_S`/`M_BPA_M_Smoke_S`/`M_BPA_M_stone_VFX_S`/`M_Sparks`/`M_BPA_M_Splash_S`) est
+structurellement présent et son `BlendMode` est bien additif (3) — pas de piste évidente côté
+matériau non plus, mais pas d'inspection plus poussée (courbes de couleur/vie, bounds, modules de
+spawn) faite ce tour.
+
+**Reste à investiguer (prochaine session, Phase 6 priorité #1)** : le pipeline entier
+(déclenchement → chargement → spawn → composant actif) fonctionne, seul le RENDU final ne produit
+rien à l'écran — même classe de symptôme que les pannes déjà rencontrées et corrigées sur
+`SD_Shockwave`/`MW_Hit`/`W_Radial`/`W_Pulse` (voir commentaires historiques dans
+`OnHitLanded`/`SetHealAura`), mais **jamais traité pour les 3 systèmes du pack Fire-and-Lava
+spécifiquement**. Pistes non encore testées : bounds fixes/culling, modules de spawn (burst
+count réellement > 0 ?), courbe de couleur/alpha du module de matériau dynamique, position de
+spawn par rapport à la caméra/l'exposition (EV12), ou un import de pack resté à moitié fait
+(materiaux « Auto » suggérant une conversion automatique jamais validée visuellement).
