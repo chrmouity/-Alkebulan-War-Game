@@ -12,3 +12,6 @@ Pipeline/runs/
 # Fichiers source volumineux du pipeline Meyo
 Pipeline/meyo/*.fbx
 Pipeline/meyo/*.blend
+
+# Sorties regenerables des scripts Blender (FBX intermediaires, rendus PNG)
+Pipeline/*/out/

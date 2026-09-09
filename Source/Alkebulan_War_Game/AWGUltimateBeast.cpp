@@ -2,6 +2,7 @@
 #include "AWGCameraShake.h"
 #include "AWGFighterCharacter.h"
 #include "AWGFXComponent.h"
+#include "AWGTerrain.h"
 #include "Alkebulan_War_Game.h"
 #include "Camera/CameraComponent.h"
 #include "Components/PointLightComponent.h"
@@ -737,12 +738,15 @@ void AAWGUltimateBeast::UpdateCamera(float DeltaTime)
 	// ... et bien AU-DESSUS de la ligne de submersion (+42) : la raser en
 	// incidence rasante remplissait l'ecran de sa face sombre (mesure).
 	CamPos.Z = FMath::Max(CamPos.Z, SolAncreZ + 280.f);
-	// ... ni dans les dunes : l'arene jouable fait ~1700 u de rayon.
+	// ... ni dans les dunes. Le rayon se LIT sur le terrain au lieu d'etre
+	// recopie : le commentaire disait deja 1700 alors que le nombre disait
+	// 1500, et c'est exactement ainsi qu'une arene finit par avoir trois
+	// bords differents selon qui la regarde.
 	{
 		FVector2D XY(CamPos.X, CamPos.Y);
-		if (XY.Size() > 1500.f)
+		if (XY.Size() > AWGTerrain::Rayon)
 		{
-			XY *= 1500.f / XY.Size();
+			XY *= AWGTerrain::Rayon / XY.Size();
 			CamPos.X = XY.X; CamPos.Y = XY.Y;
 		}
 	}

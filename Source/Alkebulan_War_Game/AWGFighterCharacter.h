@@ -25,6 +25,32 @@ enum class EAWGFighterState : uint8
 	Dead
 };
 
+/**
+ * LA NOYADE. Un combattant qui ne marche pas sur l'eau ne peut pas s'y
+ * rendre : le terrain le lui interdit. Il n'existe donc qu'UNE facon pour
+ * lui de s'y retrouver — y etre emmene par quelqu'un que l'eau porte.
+ *
+ * Ce n'est pas un coup de plus. C'est la conclusion de la regle : si Meyo
+ * dispose d'un tiers d'arene interdit aux autres, elle doit pouvoir s'en
+ * servir contre eux, sinon l'avantage n'est qu'une zone de fuite.
+ *
+ * Quatre temps, enchaines sans reprise de controle : elle saisit, elle
+ * traine sur l'eau, elle immerge, elle rejette sur le sable.
+ */
+UENUM(BlueprintType)
+enum class EAWGNoyade : uint8
+{
+	Aucune,
+	/** Elle l'agrippe : les deux se figent, elle l'amene contre elle. */
+	Saisie,
+	/** Elle glisse sur le lagon en le tirant. */
+	Traction,
+	/** Elle le maintient sous la surface. */
+	Immersion,
+	/** Elle le renvoie sur la terre ferme. */
+	Rejet
+};
+
 /** Which chain the fighter is currently working through. */
 UENUM(BlueprintType)
 enum class EAWGChain : uint8
@@ -113,6 +139,25 @@ public:
 	/** True while this fighter's current strike is live and could connect. */
 	bool IsStrikeLive() const;
 
+	/**
+	 * L'element qu'il maitrise. Il decide de ce qu'il peut fouler : seul un
+	 * maitre de l'eau marche sur le lagon. Lu par le terrain et par l'IA.
+	 */
+	EAWGElement MonElement() const;
+
+	/**
+	 * Tente la noyade. Rend vrai si elle s'engage. Refuse si l'eau n'est pas
+	 * son element, si l'adversaire la maitrise aussi, s'il est trop loin, ou
+	 * s'il n'y a pas de lagon atteignable — la geometrie decide, pas le hasard.
+	 */
+	bool DeclencherNoyade();
+
+	/** Vrai pendant toute la sequence, pour l'agresseur comme pour la victime. */
+	bool EstEnNoyade() const
+	{
+		return PhaseNoyade != EAWGNoyade::Aucune || bEstNoye;
+	}
+
 	/** Both fighters struck at once: bounce apart instead of trading damage. */
 	void OnClash(AAWGFighterCharacter* Other, const FVector& ClashPoint);
 
@@ -175,6 +220,23 @@ protected:
 	bool bComboQueued = false;      // next combo press buffered during cancel window
 
 	float StunRemaining = 0.f;
+
+	/**
+	 * Cadrage d'attaque : au depart d'un coup on ne PIVOTE PLUS d'un bloc
+	 * vers l'adversaire — ca donnait un tour de tete de robot. On note la
+	 * direction visee et FaceOpponent la rejoint en interpolant, plus vite
+	 * que d'habitude pour qu'un coup lance de trois quarts reste lisible.
+	 */
+	float CibleYaw = 0.f;
+	bool bCadrageAttaque = false;
+	/**
+	 * Emphase d'impact : 1 au moment du coup, retombe a 0. Elle resserre le
+	 * champ de vision pendant le gel puis le rouvre. Le hitstop se SENT a la
+	 * manette ; c'est elle qui le fait VOIR.
+	 */
+	float EmphaseImpact = 0.f;
+	/** Champ de vision de repos. Pose une seule fois, au constructeur. */
+	static constexpr float FovNormal = 78.f;
 	/** Stops a single exchange from resolving as a clash more than once. */
 	float ClashCooldown = 0.f;
 	float DashRemaining = 0.f;
@@ -236,5 +298,24 @@ private:
 	void UpdateLocomotionAnim();
 	void UpdateDuelCamera(float DeltaTime);
 	void FaceOpponent(float DeltaTime);
+	/** Le reflexe de terrain : on ne reste pas ou l'on ne tient pas. */
+	void ConfinerAuTerrain();
+
+	// ---- la noyade ----
+	/** Avance la sequence. Appele par l'AGRESSEUR seulement ; il pilote les deux. */
+	void UpdateNoyade(float DeltaTime);
+	/** Rend la main aux deux combattants, quelle qu'ait ete l'issue. */
+	void TerminerNoyade();
+
+	EAWGNoyade PhaseNoyade = EAWGNoyade::Aucune;
+	float TempsPhase = 0.f;
+	/** Sur l'agresseur : qui il noie. */
+	UPROPERTY() TObjectPtr<AAWGFighterCharacter> Noye = nullptr;
+	/** Sur la victime : elle est tenue, elle ne decide plus de rien. */
+	bool bEstNoye = false;
+	/** Points de la trajectoire, calcules une fois a la saisie. */
+	FVector NoyadeDepart = FVector::ZeroVector;
+	FVector NoyadeCible = FVector::ZeroVector;
+	FVector NoyadeRejet = FVector::ZeroVector;
 	void Die(AAWGFighterCharacter* Killer);
 };

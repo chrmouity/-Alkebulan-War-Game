@@ -1,6 +1,7 @@
 #include "AWGFighterCharacter.h"
 #include "Alkebulan_War_Game.h"
 #include "AWGProjectile.h"
+#include "AWGTerrain.h"
 #include "AWGUltimateBeast.h"
 #include "Camera/CameraComponent.h"
 #include "Components/CapsuleComponent.h"
@@ -60,7 +61,7 @@ AAWGFighterCharacter::AAWGFighterCharacter()
 	Camera->SetupAttachment(SpringArm);
 	// Objectif plus serre que les 90 par defaut : les combattants occupent
 	// l'ecran, visages et matieres restent apprecies pendant le duel.
-	Camera->SetFieldOfView(78.f);
+	Camera->SetFieldOfView(FovNormal);
 
 	GetMesh()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 
@@ -301,6 +302,23 @@ void AAWGFighterCharacter::Tick(float DeltaTime)
 		return;
 	}
 
+	// LA NOYADE PASSE AVANT TOUT LE RESTE. Pendant la sequence, les deux
+	// combattants sont poses image par image ; laisser tourner la locomotion,
+	// le confinement de terrain ou le filet anti-chute les arracherait a la
+	// scene — le filet, en particulier, rappellerait la victime des qu'elle
+	// passe sous le niveau du sol, ce qui est justement le but.
+	if (PhaseNoyade != EAWGNoyade::Aucune)
+	{
+		UpdateNoyade(DeltaTime);
+		UpdateDuelCamera(DeltaTime);
+		return;
+	}
+	if (bEstNoye)
+	{
+		UpdateDuelCamera(DeltaTime);
+		return;      // tenu : c'est l'agresseur qui le deplace
+	}
+
 	// La locomotion se reevalue CHAQUE frame en etat neutre : c'est elle qui
 	// fait passer garde <-> course selon la vitesse reelle. Sans cet appel,
 	// aucun evenement ne signalait le debut du deplacement : Meyo glissait
@@ -461,6 +479,10 @@ void AAWGFighterCharacter::Tick(float DeltaTime)
 		}
 	}
 
+	// Apres tout deplacement, avant la camera : elle cadre une position deja
+	// valide, sinon elle suivrait un combattant a un endroit ou il n'est plus.
+	ConfinerAuTerrain();
+
 	UpdateDuelCamera(DeltaTime);
 }
 
@@ -482,6 +504,40 @@ void AAWGFighterCharacter::UpdateDuelCamera(float DeltaTime)
 	// fighters so BOTH stay readable at any separation. Never collides.
 	FVector CamTarget;
 	FVector LookAt;
+
+	// CADRAGE DE NOYADE. La camera de duel se place derriere le joueur ; ici
+	// elle montrerait un dos et deux silhouettes de trois quarts au ras de
+	// l'eau. La scene se regarde DEPUIS LA RIVE, de plain-pied avec la
+	// surface : on voit qui tient qui, et on voit l'eau. C'est la seule
+	// entorse a la camera de duel, et elle dure moins de trois secondes.
+	const AAWGFighterCharacter* Scene = nullptr;
+	if (PhaseNoyade != EAWGNoyade::Aucune)
+	{
+		Scene = this;
+	}
+	else if (Opponent && Opponent->PhaseNoyade != EAWGNoyade::Aucune)
+	{
+		Scene = Opponent.Get();
+	}
+	if (Scene && Scene->Noye)
+	{
+		const FVector A = Scene->GetActorLocation();
+		const FVector B = Scene->Noye->GetActorLocation();
+		const FVector Milieu = (A + B) * 0.5f;
+		// On se poste du cote TERRE (Y croissant : le lagon est en Y negatif),
+		// legerement de biais pour ne pas etre parfaitement de profil.
+		const FVector Recul(Milieu.X + 210.f, Milieu.Y + 430.f,
+			AWGTerrain::HauteurSurface + 165.f);
+		const FVector NouvelleLoc = FMath::VInterpTo(
+			Camera->GetComponentLocation(), Recul, DeltaTime, 4.5f);
+		const FRotator NouvelleRot = FMath::RInterpTo(
+			Camera->GetComponentRotation(),
+			(Milieu + FVector(0.f, 0.f, 40.f) - NouvelleLoc).Rotation(),
+			DeltaTime, 6.f);
+		Camera->SetWorldLocationAndRotation(NouvelleLoc, NouvelleRot);
+		return;
+	}
+
 	if (Opponent)
 	{
 		// PREDICTIF : la camera cadre la ou les combattants SERONT, pas ou ils
@@ -520,19 +576,79 @@ void AAWGFighterCharacter::UpdateDuelCamera(float DeltaTime)
 	// par capture le 10/08).
 	CamTarget.Z = FMath::Max(CamTarget.Z, 120.f);
 	{
+		// L'enceinte de la camera se DEDUIT du terrain, elle n'est plus un
+		// nombre a part. Elle deborde de 500 cm parce qu'une camera derriere
+		// un combattant acculle au bord doit pouvoir se placer hors de l'aire
+		// de jeu ; c'est le balayage ci-dessous qui l'arrete sur les dunes,
+		// pas une constante devinee. Avant, 1500 contre 1700 cote terrain :
+		// deux verites pour un seul bord.
+		constexpr float RayonCamera = AWGTerrain::Rayon + 500.f;
 		FVector2D XY(CamTarget.X, CamTarget.Y);
-		if (XY.Size() > 1500.f)
+		if (XY.Size() > RayonCamera)
 		{
-			XY *= 1500.f / XY.Size();
+			XY *= RayonCamera / XY.Size();
 			CamTarget.X = XY.X; CamTarget.Y = XY.Y;
 		}
 	}
+
+	// COLLISION DE CAMERA. Les deux garde-fous ci-dessus (plancher, enceinte)
+	// sont geometriques : ils supposent une arene ronde et plate. Ils ne
+	// protegent de RIEN quand un rocher, une dune ou un pilier se trouve
+	// entre le combattant et le point vise — la camera le traversait et
+	// l'ecran montrait l'interieur du decor.
+	// On balaye donc une sphere du pivot vers la position voulue et on
+	// s'arrete au premier obstacle, comme le fait un SpringArm — sauf que
+	// notre camera est posee en coordonnees monde, hors du bras.
+	{
+		const FVector Pivot = GetActorLocation() + FVector(0.f, 0.f, 96.f);
+		FCollisionQueryParams Params(SCENE_QUERY_STAT(AWGCamera), false, this);
+		Params.AddIgnoredActor(this);
+		if (Opponent)
+		{
+			Params.AddIgnoredActor(Opponent);
+		}
+		FHitResult Obstacle;
+		if (GetWorld()->SweepSingleByChannel(Obstacle, Pivot, CamTarget,
+			FQuat::Identity, ECC_Camera, FCollisionShape::MakeSphere(26.f), Params))
+		{
+			// Une marge : coller a la paroi ferait clignoter le decor par
+			// l'arriere du plan rapproche.
+			const FVector Axe = (CamTarget - Pivot).GetSafeNormal();
+			CamTarget = Obstacle.Location - Axe * 12.f;
+			CamTarget.Z = FMath::Max(CamTarget.Z, 100.f);
+		}
+	}
+
+	// Quand un obstacle vient de rentrer dans le champ il faut se rapprocher
+	// VITE (sinon on le traverse pendant l'interpolation) mais s'en eloigner
+	// doucement (sinon la camera saute des qu'on quitte l'ombre du rocher).
+	const float Actuelle = FVector::Dist(Camera->GetComponentLocation(),
+		GetActorLocation());
+	const float Voulue = FVector::Dist(CamTarget, GetActorLocation());
+	const float Reactivite = (Voulue < Actuelle) ? 18.f : 6.5f;
 	FVector NewLoc = FMath::VInterpTo(Camera->GetComponentLocation(),
-		CamTarget, DeltaTime, 6.5f);
+		CamTarget, DeltaTime, Reactivite);
 	NewLoc.Z = FMath::Max(NewLoc.Z, 120.f);
 	const FRotator NewRot = FMath::RInterpTo(Camera->GetComponentRotation(),
 		(LookAt - NewLoc).Rotation(), DeltaTime, 7.5f);
 	Camera->SetWorldLocationAndRotation(NewLoc, NewRot);
+
+	// EMPHASE D'IMPACT. Le champ se resserre de 15 % a l'instant du coup et
+	// se rouvre en un tiers de seconde. Le resserrement est INSTANTANE — un
+	// zoom qui monte progressivement arriverait apres le gel et ne se
+	// rattacherait plus au choc — tandis que le retour est lisse, sinon
+	// l'image claque une seconde fois pour rien.
+	if (EmphaseImpact > 0.f)
+	{
+		EmphaseImpact = FMath::Max(0.f, EmphaseImpact - DeltaTime / 0.33f);
+		// Le gel ralentit le temps du personnage : on avance l'emphase sur le
+		// temps NON dilate, sinon elle durerait cinquante fois trop longtemps.
+		Camera->SetFieldOfView(FovNormal * (1.f - 0.15f * EmphaseImpact));
+	}
+	else if (!FMath::IsNearlyEqual(Camera->FieldOfView, FovNormal, 0.05f))
+	{
+		Camera->SetFieldOfView(FovNormal);
+	}
 }
 
 void AAWGFighterCharacter::FaceOpponent(float DeltaTime)
@@ -548,7 +664,24 @@ void AAWGFighterCharacter::FaceOpponent(float DeltaTime)
 		return;
 	}
 	const FRotator Target = ToEnemy.Rotation();
-	const FRotator NewRot = FMath::RInterpTo(GetActorRotation(), Target, DeltaTime, 10.f);
+	// Vitesse de rotation : souple en temps normal, plus vive pendant le
+	// cadrage d'un coup — et d'autant plus vive que l'angle a rattraper est
+	// grand, pour qu'une attaque lancee de dos ne parte pas dans le vide
+	// sans pour autant faire pivoter le personnage d'un bloc.
+	float Vitesse = 10.f;
+	if (bCadrageAttaque)
+	{
+		const float Ecart = FMath::Abs(FMath::FindDeltaAngleDegrees(
+			GetActorRotation().Yaw, CibleYaw));
+		Vitesse = FMath::GetMappedRangeValueClamped(
+			FVector2D(10.f, 120.f), FVector2D(14.f, 26.f), Ecart);
+		if (Ecart < 3.f)
+		{
+			bCadrageAttaque = false;   // cadre : on relache
+		}
+	}
+	const FRotator NewRot = FMath::RInterpTo(GetActorRotation(), Target,
+		DeltaTime, Vitesse);
 	SetActorRotation(FRotator(0.f, NewRot.Yaw, 0.f));
 }
 
@@ -583,6 +716,17 @@ void AAWGFighterCharacter::UpdateLocomotionAnim()
 					GetActorForwardVector())
 				: 1.f;
 			float Cadence = Def->RunPlayRate;
+			// ACCORD VITESSE / FOULEE. Sous la course pleine, le BlendSpace
+			// s'en charge : la pose se rapproche du repos, l'amplitude du pas
+			// diminue avec la vitesse, la cadence peut rester constante.
+			// AU-DESSUS il n'y a plus d'echantillon a melanger — l'amplitude
+			// est plafonnee alors que le sol defile plus vite : les pieds
+			// patinent. On accelere donc la lecture dans ce seul cas.
+			const float Pleine = FMath::Max(Def->RunSpeed, 1.f);
+			if (Speed > Pleine)
+			{
+				Cadence *= FMath::Min(Speed / Pleine, 1.6f);
+			}
 			if (Vers < -0.35f)
 			{
 				Cadence = -Cadence;          // elle recule : foulee inversee
@@ -659,8 +803,346 @@ void AAWGFighterCharacter::DoMove(const FVector2D& Axis)
 	}
 	const FVector Fwd = FRotationMatrix(Basis).GetUnitAxis(EAxis::X);
 	const FVector Right = FRotationMatrix(Basis).GetUnitAxis(EAxis::Y);
-	AddMovementInput(Fwd, Axis.Y);
-	AddMovementInput(Right, Axis.X);
+	FVector Voulu = Fwd * Axis.Y + Right * Axis.X;
+
+	// LE REFLEXE DE TERRAIN. Un combattant qui ne marche pas sur l'eau ne
+	// s'arrete pas au bord de l'eau : il n'y va pas. La difference se joue
+	// ici, dans la COMMANDE, pas dans une correction de position apres coup —
+	// corriger apres donne un personnage qui vibre contre un mur invisible ;
+	// filtrer avant donne un personnage qui longe la rive.
+	// On retire les composantes qui poussent vers le vide et on garde les
+	// autres : la commande survit, amputee de sa part impossible.
+	if (!Voulu.IsNearlyZero())
+	{
+		const EAWGElement Element = MonElement();
+		const FVector Pos = GetActorLocation();
+		constexpr float Sonde = 95.f;      // un demi-pas devant les pieds
+		if (!AWGTerrain::Praticable(Pos + Voulu.GetSafeNormal2D() * Sonde, Element))
+		{
+			FVector Garde = FVector::ZeroVector;
+			const FVector EnX(Voulu.X, 0.f, 0.f);
+			const FVector EnY(0.f, Voulu.Y, 0.f);
+			if (!EnX.IsNearlyZero()
+				&& AWGTerrain::Praticable(Pos + EnX.GetSafeNormal2D() * Sonde, Element))
+			{
+				Garde += EnX;
+			}
+			if (!EnY.IsNearlyZero()
+				&& AWGTerrain::Praticable(Pos + EnY.GetSafeNormal2D() * Sonde, Element))
+			{
+				Garde += EnY;
+			}
+			Voulu = Garde;
+		}
+	}
+	AddMovementInput(Voulu, 1.f);
+}
+
+// ------------------------------------------------------------- LA NOYADE
+
+bool AAWGFighterCharacter::DeclencherNoyade()
+{
+	if (!bActionsEnabled || !Def || State != EAWGFighterState::Neutral
+		|| PhaseNoyade != EAWGNoyade::Aucune)
+	{
+		return false;
+	}
+	// Seule l'eau permet d'emmener quelqu'un sur l'eau.
+	if (MonElement() != EAWGElement::Water)
+	{
+		return false;
+	}
+	AAWGFighterCharacter* Victime = Opponent;
+	if (!Victime || Victime->IsDead() || Victime->EstEnNoyade()
+		|| Victime->MonElement() == EAWGElement::Water)
+	{
+		return false;    // on ne noie pas quelqu'un que l'eau porte aussi
+	}
+	// Portee de saisie : c'est un corps a corps, pas une projection.
+	const FVector MaPos = GetActorLocation();
+	if (FVector::Dist2D(MaPos, Victime->GetActorLocation()) > 210.f)
+	{
+		return false;
+	}
+	if (Chakra < 30.f)
+	{
+		return false;
+	}
+
+	// LE POINT D'IMMERSION. Il ne suffit pas qu'il y ait de l'eau quelque
+	// part : il faut un point du lagon assez loin de la rive pour que la
+	// scene se lise, et assez pres pour que la traction reste courte. On
+	// avance perpendiculairement au rivage — c'est-a-dire vers les Y
+	// negatifs — en verifiant le terrain a chaque pas plutot qu'en
+	// supposant que le lagon commence la ou on l'imagine.
+	FVector Cible = FVector::ZeroVector;
+	bool bTrouve = false;
+	for (float Avance = 150.f; Avance <= 1100.f; Avance += 75.f)
+	{
+		const FVector Essai(MaPos.X, MaPos.Y - Avance, AWGTerrain::HauteurSurface);
+		if (AWGTerrain::SolEn(Essai) == EAWGSol::Dehors)
+		{
+			break;                       // on sortirait de l'arene
+		}
+		if (AWGTerrain::SolEn(Essai) == EAWGSol::Eau)
+		{
+			// assez loin DANS l'eau pour ne pas rester les pieds sur la rive
+			const FVector Fond(Essai.X, Essai.Y - 260.f, AWGTerrain::HauteurSurface);
+			if (AWGTerrain::SolEn(Fond) == EAWGSol::Eau)
+			{
+				Cible = Fond;
+				bTrouve = true;
+			}
+			break;
+		}
+	}
+	if (!bTrouve)
+	{
+		return false;    // trop loin du lagon : la noyade n'a pas lieu d'etre
+	}
+
+	// LE POINT DE REJET, calcule DES MAINTENANT. La victime doit atterrir sur
+	// du sable ; le decider a la fin, en pleine sequence, exposerait a la
+	// relacher sur l'eau si la geometrie avait ete mal lue.
+	FVector Rejet = FVector(Cible.X, AWGTerrain::RivageY(Cible.X) + 320.f, 90.f);
+	if (!AWGTerrain::Praticable(Rejet, Victime->MonElement()))
+	{
+		Rejet = AWGTerrain::Confiner(Rejet, Victime->MonElement());
+		Rejet.Z = 90.f;
+	}
+
+	Chakra -= 30.f;
+	PhaseNoyade = EAWGNoyade::Saisie;
+	TempsPhase = 0.f;
+	Noye = Victime;
+	NoyadeDepart = MaPos;
+	NoyadeCible = Cible;
+	NoyadeRejet = Rejet;
+
+	// Les deux sortent du jeu normal. La victime est TENUE : ni entree, ni
+	// coup recu d'ailleurs, ni animation de locomotion qui reprendrait la main.
+	Victime->bEstNoye = true;
+	Victime->State = EAWGFighterState::HitStun;
+	Victime->StunRemaining = 4.f;          // recouvre toute la sequence
+	Victime->GetCharacterMovement()->StopMovementImmediately();
+	Victime->GetCharacterMovement()->SetMovementMode(MOVE_Flying);
+	State = EAWGFighterState::Attacking;
+	bHasActiveAttack = false;
+	GetCharacterMovement()->StopMovementImmediately();
+	GetCharacterMovement()->SetMovementMode(MOVE_Flying);
+
+	if (FX)
+	{
+		FX->PlayFX(TEXT("splash_eau"), 0.6f, 1.6f);
+	}
+	UE_LOG(LogAWG, Warning, TEXT("NOYADE %s emmene %s au lagon (%.0f %.0f)"),
+		*GetName(), *Victime->GetName(), Cible.X, Cible.Y);
+	return true;
+}
+
+void AAWGFighterCharacter::UpdateNoyade(float DeltaTime)
+{
+	AAWGFighterCharacter* Victime = Noye;
+	if (!Victime || Victime->IsDead())
+	{
+		TerminerNoyade();
+		return;
+	}
+	TempsPhase += DeltaTime;
+
+	// Durees choisies pour que la scene se LISE : trop courte on ne comprend
+	// pas ce qui vient de se passer, trop longue on reprend la main trop tard.
+	constexpr float DureeSaisie = 0.35f;
+	constexpr float DureeTraction = 0.95f;
+	constexpr float DureeImmersion = 1.10f;
+	constexpr float DureeRejet = 0.45f;
+
+	auto Poser = [](AAWGFighterCharacter* Qui, const FVector& Ou)
+	{
+		Qui->SetActorLocation(Ou, false, nullptr, ETeleportType::TeleportPhysics);
+	};
+
+	switch (PhaseNoyade)
+	{
+	case EAWGNoyade::Saisie:
+	{
+		// Elle l'amene contre elle, dos au lagon : la suite doit etre lisible.
+		const float T = FMath::Clamp(TempsPhase / DureeSaisie, 0.f, 1.f);
+		const FVector Contre = NoyadeDepart
+			+ (NoyadeCible - NoyadeDepart).GetSafeNormal2D() * 95.f;
+		Poser(Victime, FMath::Lerp(Victime->GetActorLocation(),
+			FVector(Contre.X, Contre.Y, NoyadeDepart.Z), T * 0.4f));
+		const FVector Vers = (Victime->GetActorLocation() - GetActorLocation());
+		if (!Vers.IsNearlyZero())
+		{
+			SetActorRotation(FRotator(0.f, Vers.Rotation().Yaw, 0.f));
+			Victime->SetActorRotation(FRotator(0.f, Vers.Rotation().Yaw + 180.f, 0.f));
+		}
+		if (TempsPhase >= DureeSaisie)
+		{
+			PhaseNoyade = EAWGNoyade::Traction;
+			TempsPhase = 0.f;
+			NoyadeDepart = GetActorLocation();
+		}
+		break;
+	}
+
+	case EAWGNoyade::Traction:
+	{
+		// Elle glisse sur la surface ; lui est traine juste derriere, deja
+		// a demi immerge. C'est le moment ou l'interdit devient visible.
+		const float T = FMath::Clamp(TempsPhase / DureeTraction, 0.f, 1.f);
+		const float Doux = T * T * (3.f - 2.f * T);
+		const FVector Elle = FMath::Lerp(NoyadeDepart, NoyadeCible, Doux);
+		Poser(this, FVector(Elle.X, Elle.Y, AWGTerrain::HauteurSurface + 88.f));
+		const FVector Derriere = Elle - (NoyadeCible - NoyadeDepart).GetSafeNormal2D() * 110.f;
+		Poser(Victime, FVector(Derriere.X, Derriere.Y,
+			AWGTerrain::HauteurSurface + 55.f - 25.f * Doux));
+		if (FX && FMath::Fmod(TempsPhase, 0.12f) < DeltaTime)
+		{
+			FX->PlayFX(TEXT("splash_eau"), 0.25f, 1.1f);
+		}
+		if (TempsPhase >= DureeTraction)
+		{
+			PhaseNoyade = EAWGNoyade::Immersion;
+			TempsPhase = 0.f;
+		}
+		break;
+	}
+
+	case EAWGNoyade::Immersion:
+	{
+		// Elle le maintient sous la surface, debout sur l'eau. Lui disparait
+		// progressivement : c'est la seule fois du jeu ou un combattant passe
+		// SOUS le niveau du sol sans etre rappele par le filet de securite.
+		const float T = FMath::Clamp(TempsPhase / DureeImmersion, 0.f, 1.f);
+		Poser(this, FVector(NoyadeCible.X, NoyadeCible.Y,
+			AWGTerrain::HauteurSurface + 88.f));
+		Poser(Victime, FVector(NoyadeCible.X, NoyadeCible.Y - 95.f,
+			AWGTerrain::HauteurSurface + 30.f - 115.f * T));
+		if (FX && FMath::Fmod(TempsPhase, 0.18f) < DeltaTime)
+		{
+			FX->PlayFX(TEXT("splash_eau"), 0.3f, 0.9f);
+		}
+		if (TempsPhase >= DureeImmersion)
+		{
+			PhaseNoyade = EAWGNoyade::Rejet;
+			TempsPhase = 0.f;
+			// LES DEGATS TOMBENT ICI, par le chemin normal : ReceiveHit porte
+			// deja le KO, les reactions et les effets. Les appliquer a la main
+			// creerait un second circuit de degats a maintenir.
+			FAWGAttack Etreinte;
+			Etreinte.Damage = 26.f;
+			Etreinte.HitStun = 0.9f;
+			Etreinte.Knockback = FVector2D(260.f, 420.f);
+			Etreinte.Range = 220.f;
+			Victime->bEstNoye = false;   // le coup doit pouvoir le toucher
+			Victime->ReceiveHit(this, Etreinte);
+		}
+		break;
+	}
+
+	case EAWGNoyade::Rejet:
+	{
+		// Il repart sur le sable. Le point a ete choisi a la saisie et
+		// verifie praticable : on ne relache jamais quelqu'un sur l'eau.
+		const float T = FMath::Clamp(TempsPhase / DureeRejet, 0.f, 1.f);
+		const FVector Vol = FMath::Lerp(
+			FVector(NoyadeCible.X, NoyadeCible.Y - 95.f, AWGTerrain::HauteurSurface),
+			NoyadeRejet, T);
+		Poser(Victime, FVector(Vol.X, Vol.Y, Vol.Z + 170.f * FMath::Sin(T * PI)));
+		if (TempsPhase >= DureeRejet)
+		{
+			TerminerNoyade();
+		}
+		break;
+	}
+
+	default:
+		TerminerNoyade();
+		break;
+	}
+}
+
+void AAWGFighterCharacter::TerminerNoyade()
+{
+	if (AAWGFighterCharacter* Victime = Noye)
+	{
+		Victime->bEstNoye = false;
+		Victime->GetCharacterMovement()->SetMovementMode(MOVE_Walking);
+		// On le repose sur du praticable AVANT de lui rendre la main : sinon
+		// sa premiere image de liberte se joue au-dessus de l'eau.
+		const FVector Sur = AWGTerrain::Confiner(Victime->GetActorLocation(),
+			Victime->MonElement());
+		Victime->SetActorLocation(FVector(Sur.X, Sur.Y,
+			FMath::Max(Victime->GetActorLocation().Z, 90.f)),
+			false, nullptr, ETeleportType::TeleportPhysics);
+		if (Victime->State != EAWGFighterState::Dead)
+		{
+			Victime->StunRemaining = FMath::Min(Victime->StunRemaining, 0.35f);
+		}
+	}
+	Noye = nullptr;
+	PhaseNoyade = EAWGNoyade::Aucune;
+	TempsPhase = 0.f;
+	GetCharacterMovement()->SetMovementMode(MOVE_Walking);
+	if (State != EAWGFighterState::Dead)
+	{
+		State = EAWGFighterState::Neutral;
+	}
+	UE_LOG(LogAWG, Warning, TEXT("NOYADE terminee (%s)"), *GetName());
+}
+
+EAWGElement AAWGFighterCharacter::MonElement() const
+{
+	if (FX)
+	{
+		return FX->GetElement();
+	}
+	return Def ? Def->FX.Element : EAWGElement::None;
+}
+
+void AAWGFighterCharacter::ConfinerAuTerrain()
+{
+	// Filet de securite, pas regle principale : le filtrage de commande
+	// ci-dessus traite le cas normal. Restent les vitesses posees DIRECTEMENT
+	// — le dash, le recul d'un coup encaisse, une projection — qui ne passent
+	// par aucune commande et sortiraient sinon de l'arene.
+	if (State == EAWGFighterState::Dead)
+	{
+		return;
+	}
+	const FVector P = GetActorLocation();
+	const FVector C = AWGTerrain::Confiner(P, MonElement());
+	if (FVector2D(C.X - P.X, C.Y - P.Y).SizeSquared() < 0.25f)
+	{
+		return;
+	}
+	SetActorLocation(FVector(C.X, C.Y, P.Z), false, nullptr,
+		ETeleportType::TeleportPhysics);
+
+	// On annule la part de vitesse qui poussait dehors, sinon le combattant
+	// reste plaque contre le bord a rejouer la meme correction chaque image.
+	if (UCharacterMovementComponent* Mvt = GetCharacterMovement())
+	{
+		const FVector Sortie = FVector(P.X - C.X, P.Y - C.Y, 0.f).GetSafeNormal();
+		if (!Sortie.IsNearlyZero())
+		{
+			const float Part = FVector::DotProduct(Mvt->Velocity, Sortie);
+			if (Part > 0.f)
+			{
+				Mvt->Velocity -= Sortie * Part;
+			}
+		}
+	}
+	// UN DASH NE SORT PAS DE L'ARENE : arrive au bord, il se solde au lieu
+	// de s'user contre lui. C'est la contrainte demandee, et elle vaut aussi
+	// pour la rive — se ruer dans l'eau qu'on ne foule pas est un suicide,
+	// donc le geste s'arrete a la limite du praticable.
+	if (State == EAWGFighterState::Dashing)
+	{
+		DashRemaining = FMath::Min(DashRemaining, 0.04f);
+	}
 }
 
 void AAWGFighterCharacter::DoJump()
@@ -964,13 +1446,21 @@ void AAWGFighterCharacter::ApplyHitstop(int32 Frames)
 	{
 		return;
 	}
-	// Both fighters freeze for a few frames on contact: the blow WEIGHS.
+	// LE GEL EST ASYMETRIQUE, et c'est ce qui fait la difference entre « les
+	// deux se figent » et « le coup PORTE ». La victime s'arrete NET ; celui
+	// qui frappe garde un filet de mouvement, donc on continue de lire son
+	// geste pendant que l'autre encaisse. Les deux au meme ralenti donnaient
+	// une pause plate, sans direction.
 	const float Seconds = Frames / 60.f;
-	CustomTimeDilation = 0.05f;
+	CustomTimeDilation = 0.02f;
 	if (Opponent)
 	{
-		Opponent->CustomTimeDilation = 0.05f;
+		Opponent->CustomTimeDilation = 0.001f;   // fige, sans jamais valoir zero
 	}
+	// L'EMPHASE : le champ de vision se resserre pendant le gel et se
+	// rouvre en douceur. C'est le coup de zoom des jeux d'arene ; sans lui
+	// le hitstop se sent a la manette mais ne se VOIT pas.
+	EmphaseImpact = 1.f;
 	FTimerHandle Th;
 	GetWorldTimerManager().SetTimer(Th, [this]()
 	{
@@ -1100,6 +1590,15 @@ void AAWGFighterCharacter::DoPower1()
 void AAWGFighterCharacter::DoPower2()
 {
 	if (!bActionsEnabled || !Def || State != EAWGFighterState::Neutral)
+	{
+		return;
+	}
+	// LA NOYADE EST CONTEXTUELLE, pas une touche de plus. Elle prend la place
+	// du second pouvoir quand — et seulement quand — la geometrie s'y prete :
+	// Meyo, un adversaire que l'eau ne porte pas, a portee de saisie, et un
+	// lagon atteignable. Aucune entree nouvelle a apprendre, et l'IA de Meyo
+	// la decouvre toute seule puisqu'elle utilise deja ce pouvoir.
+	if (DeclencherNoyade())
 	{
 		return;
 	}
@@ -1265,14 +1764,19 @@ void AAWGFighterCharacter::StartAttack(const FAWGAttack& Attack, int32 InComboIn
 	bComboQueued = false;
 	GetCharacterMovement()->StopMovementImmediately();
 
-	// Snap toward the opponent when starting a melee string.
+	// Se tourner vers l'adversaire au depart d'un coup — mais PAS d'un bloc.
+	// Un pivot instantane donne le tour de tete d'un robot ; on demande donc
+	// une orientation cible que le Tick rejoint en interpolant. Au-dela d'un
+	// grand angle on accepte un cadrage plus rapide, parce qu'un coup lance
+	// dos a l'adversaire ne se lit pas.
 	if (Opponent && !Opponent->IsDead())
 	{
 		FVector ToEnemy = Opponent->GetActorLocation() - GetActorLocation();
 		ToEnemy.Z = 0.f;
 		if (ToEnemy.SizeSquared() > 1.f)
 		{
-			SetActorRotation(FRotator(0.f, ToEnemy.Rotation().Yaw, 0.f));
+			CibleYaw = ToEnemy.Rotation().Yaw;
+			bCadrageAttaque = true;
 		}
 	}
 	PlayAnim(Attack.Anim, false, Attack.PlayRate);
@@ -1745,6 +2249,13 @@ void AAWGFighterCharacter::ResetForRound(const FTransform& SpawnTransform)
 		Chakra = Def->MaxChakra;
 	}
 	ComboHits = 0;
+	// Une noyade en cours quand la manche se termine laisserait les deux
+	// combattants en vol, hors du jeu normal, pour toute la manche suivante.
+	if (PhaseNoyade != EAWGNoyade::Aucune)
+	{
+		TerminerNoyade();
+	}
+	bEstNoye = false;
 	State = EAWGFighterState::Neutral;
 	bHasActiveAttack = false;
 	StunRemaining = 0.f;
@@ -1930,6 +2441,170 @@ namespace AWGTest
 
 	// Scenario de non-regression du bug touche C : degats avant C, i-frames
 	// PENDANT C, degats APRES C. Verdict lisible dans le log ("TESTC").
+	// AUTO-TEST DU TERRAIN. Il ne verifie pas une transcription Python de la
+	// regle : il interroge le code que le jeu execute vraiment, dans la carte
+	// vraiment chargee, avec les combattants vraiment places. Verdict dans le
+	// journal, prefixe "TESTSOL", une ligne par point de controle.
+	static FAutoConsoleCommandWithWorldAndArgs CmdTestSol(
+		TEXT("awg.TestSol"),
+		TEXT("awg.TestSol : verifie la carte du praticable, l'eau, le confinement"),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(
+			[](const TArray<FString>& Args, UWorld* Monde)
+			{
+				if (!Monde) { return; }
+				int32 Reussis = 0, Total = 0;
+				auto Verifier = [&Reussis, &Total](const TCHAR* Quoi, bool bOk)
+				{
+					++Total;
+					if (bOk) { ++Reussis; }
+					UE_LOG(LogAWG, Warning, TEXT("TESTSOL %-46s %s"),
+						Quoi, bOk ? TEXT("OK") : TEXT("ECHEC"));
+				};
+
+				// 1. la carte elle-meme
+				Verifier(TEXT("centre de l'arene = sable"),
+					AWGTerrain::SolEn(FVector(0, 0, 0)) == EAWGSol::Sable);
+				Verifier(TEXT("plein sud = lagon"),
+					AWGTerrain::SolEn(FVector(0, -1200, 0)) == EAWGSol::Eau);
+				Verifier(TEXT("au-dela du rayon = dehors"),
+					AWGTerrain::SolEn(FVector(0, 0, 0)
+						+ FVector(AWGTerrain::Rayon + 50.f, 0, 0)) == EAWGSol::Dehors);
+				Verifier(TEXT("le rivage ondule (deux X, deux Y differents)"),
+					!FMath::IsNearlyEqual(AWGTerrain::RivageY(-1200.f),
+						AWGTerrain::RivageY(1200.f), 1.f));
+
+				// 2. la regle d'element
+				Verifier(TEXT("l'eau porte le maitre de l'eau"),
+					AWGTerrain::Praticable(FVector(0, -1200, 0), EAWGElement::Water));
+				Verifier(TEXT("l'eau ne porte pas la lave"),
+					!AWGTerrain::Praticable(FVector(0, -1200, 0), EAWGElement::Lava));
+				Verifier(TEXT("l'eau ne porte pas le vent"),
+					!AWGTerrain::Praticable(FVector(0, -1200, 0), EAWGElement::Wind));
+				Verifier(TEXT("le sable porte tout le monde"),
+					AWGTerrain::Praticable(FVector(0, 800, 0), EAWGElement::Lava)
+					&& AWGTerrain::Praticable(FVector(0, 800, 0), EAWGElement::Water));
+
+				// 3. le confinement : idempotent, et il ramene bien au praticable
+				const FVector Dehors(0.f, -1400.f, 0.f);
+				const FVector Rentre = AWGTerrain::Confiner(Dehors, EAWGElement::Lava);
+				Verifier(TEXT("confiner ramene la lave sur le sable"),
+					AWGTerrain::Praticable(Rentre, EAWGElement::Lava));
+				Verifier(TEXT("confiner est idempotent"),
+					AWGTerrain::Confiner(Rentre, EAWGElement::Lava)
+						.Equals(Rentre, 0.5f));
+				const FVector Loin(3000.f, -3000.f, 0.f);
+				Verifier(TEXT("confiner rentre un point tres exterieur"),
+					AWGTerrain::Praticable(
+						AWGTerrain::Confiner(Loin, EAWGElement::Lava),
+						EAWGElement::Lava));
+				Verifier(TEXT("confiner ne bouge pas un point deja valide"),
+					AWGTerrain::Confiner(FVector(0, 800, 0), EAWGElement::Lava)
+						.Equals(FVector(0, 800, 0), 0.5f));
+
+				// 4. l'espace disponible, tel que l'IA le lit
+				Verifier(TEXT("espace nul vers le lagon pour qui n'y marche pas"),
+					AWGTerrain::EspaceDans(FVector(0, -300, 0),
+						FVector(0, -1, 0), EAWGElement::Lava) < 200.f);
+				Verifier(TEXT("espace non nul vers le lagon pour Meyo"),
+					AWGTerrain::EspaceDans(FVector(0, -300, 0),
+						FVector(0, -1, 0), EAWGElement::Water) > 600.f);
+
+				// 5. les combattants places dans la carte reelle
+				int32 Combattants = 0;
+				for (TActorIterator<AAWGFighterCharacter> It(Monde); It; ++It)
+				{
+					AAWGFighterCharacter* F = *It;
+					++Combattants;
+					const FVector P = F->GetActorLocation();
+					const bool bOk = AWGTerrain::Praticable(P, F->MonElement());
+					++Total;
+					if (bOk) { ++Reussis; }
+					UE_LOG(LogAWG, Warning,
+						TEXT("TESTSOL %-46s %s  (%s a %.0f %.0f, sol=%d)"),
+						TEXT("combattant sur un sol qui le porte"),
+						bOk ? TEXT("OK") : TEXT("ECHEC"), *F->GetName(),
+						P.X, P.Y, (int32)AWGTerrain::SolEn(P));
+				}
+				Verifier(TEXT("deux combattants trouves"), Combattants == 2);
+
+				UE_LOG(LogAWG, Warning, TEXT("TESTSOL VERDICT %d/%d"), Reussis, Total);
+			}));
+
+	// AUTO-TEST DE LA NOYADE. Elle ne se declenche jamais toute seule dans un
+	// duel automatique : il faut Meyo, un adversaire que l'eau ne porte pas,
+	// une saisie a bout portant ET le lagon a moins de onze metres. On pose
+	// donc la situation, on declenche, et on regarde ce qui se passe reellement
+	// — y compris a la fin, quand la victime doit se retrouver sur du sable.
+	static FAutoConsoleCommandWithWorldAndArgs CmdTestNoyade(
+		TEXT("awg.TestNoyade"),
+		TEXT("awg.TestNoyade : place Meyo au bord du lagon et declenche la noyade"),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(
+			[](const TArray<FString>& Args, UWorld* Monde)
+			{
+				if (!Monde) { return; }
+				AAWGFighterCharacter* Eau = nullptr;
+				AAWGFighterCharacter* Terre = nullptr;
+				for (TActorIterator<AAWGFighterCharacter> It(Monde); It; ++It)
+				{
+					AAWGFighterCharacter* F = *It;
+					if (F->MonElement() == EAWGElement::Water) { Eau = F; }
+					else { Terre = F; }
+				}
+				if (!Eau || !Terre)
+				{
+					UE_LOG(LogAWG, Warning,
+						TEXT("TESTNOYADE IGNORE : pas de maitre de l'eau en piste "
+							 "(il faut Meyo contre un autre element)"));
+					return;
+				}
+
+				// Les poser sur le sable, tout pres de la rive. On part de la
+				// rive et on remonte : le point doit etre praticable pour LUI.
+				const float X = 0.f;
+				const float YRive = AWGTerrain::RivageY(X);
+				const FVector PosEau(X, YRive + 120.f, 120.f);
+				const FVector PosTerre(X, YRive + 230.f, 120.f);
+				Eau->SetActorLocation(PosEau, false, nullptr,
+					ETeleportType::TeleportPhysics);
+				Terre->SetActorLocation(PosTerre, false, nullptr,
+					ETeleportType::TeleportPhysics);
+				Eau->Chakra = 100.f;
+				Eau->SetActionsEnabled(true);
+				Terre->SetActionsEnabled(true);
+				UE_LOG(LogAWG, Warning,
+					TEXT("TESTNOYADE mise en place : %s a Y=%.0f, %s a Y=%.0f, rive a %.0f"),
+					*Eau->GetName(), PosEau.Y, *Terre->GetName(), PosTerre.Y, YRive);
+
+				const bool bLance = Eau->DeclencherNoyade();
+				UE_LOG(LogAWG, Warning, TEXT("TESTNOYADE 1/3 declenchement : %s"),
+					bLance ? TEXT("OK") : TEXT("ECHEC (refuse)"));
+				if (!bLance) { return; }
+
+				const float VieAvant = Terre->Health;
+				TWeakObjectPtr<AAWGFighterCharacter> WE(Eau), WT(Terre);
+				FTimerHandle Th;
+				Monde->GetTimerManager().SetTimer(Th, [WE, WT, VieAvant]()
+				{
+					if (!WE.IsValid() || !WT.IsValid()) { return; }
+					AAWGFighterCharacter* E = WE.Get();
+					AAWGFighterCharacter* T = WT.Get();
+					const bool bFini = !E->EstEnNoyade() && !T->EstEnNoyade();
+					UE_LOG(LogAWG, Warning,
+						TEXT("TESTNOYADE 2/3 sequence terminee : %s"),
+						bFini ? TEXT("OK") : TEXT("ECHEC (encore en cours)"));
+					const FVector P = T->GetActorLocation();
+					const bool bSurSable =
+						AWGTerrain::Praticable(P, T->MonElement());
+					UE_LOG(LogAWG, Warning,
+						TEXT("TESTNOYADE 3/3 victime rendue au sable : %s "
+							 "(a %.0f %.0f, sol=%d, vie %.1f -> %.1f)"),
+						bSurSable ? TEXT("OK") : TEXT("ECHEC"), P.X, P.Y,
+						(int32)AWGTerrain::SolEn(P), VieAvant, T->Health);
+					UE_LOG(LogAWG, Warning, TEXT("TESTNOYADE VERDICT %d/3"),
+						1 + (bFini ? 1 : 0) + (bSurSable ? 1 : 0));
+				}, 3.6f, false);
+			}));
+
 	static FAutoConsoleCommandWithWorldAndArgs CmdTestC(
 		TEXT("awg.TestC"),
 		TEXT("awg.TestC : coup avant C -> C -> coup pendant i-frames -> coup apres C, verdict"),

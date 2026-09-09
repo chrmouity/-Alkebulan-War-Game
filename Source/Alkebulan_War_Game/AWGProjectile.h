@@ -31,6 +31,12 @@ public:
 
 	EAWGElement GetElement() const { return FX.Element; }
 
+	/** Qui l'a lance : l'IA ne doit pas esquiver ses propres tirs. */
+	class AAWGFighterCharacter* GetOwnerFighter() const { return OwnerFighter; }
+
+	/** Deja detone : plus une menace. */
+	bool EstConsomme() const { return bConsumed; }
+
 	/** Water + wind = steam. Both sides are consumed. */
 	void ClashWith(AAWGProjectile* Other);
 

@@ -5,6 +5,7 @@
 #include "AWGFighterDef.h"
 #include "AWGFightingHUD.h"
 #include "AWGPlayerController.h"
+#include "AWGTerrain.h"
 #include "EngineUtils.h"
 #include "GameFramework/PlayerStart.h"
 #include "Engine/DirectionalLight.h"
@@ -37,7 +38,13 @@ void AAWGFightingGameMode::BeginPlay()
 	for (TActorIterator<APlayerStart> It(GetWorld()); It; ++It)
 	{
 		const FVector L = (*It)->GetActorLocation();
-		if (FVector2D(L.X, L.Y).Size() <= 1500.f && FMath::Abs(L.Z) <= 400.f)
+		// Le rayon vient du terrain, seule autorite sur l'aire de jeu. Un
+		// point de depart valide doit en plus etre PRATICABLE : depuis que le
+		// lagon traverse l'arene, un depart pose sur l'eau ferait apparaitre
+		// BurnPanthera la ou elle ne peut pas tenir.
+		if (FVector2D(L.X, L.Y).Size() <= AWGTerrain::Rayon
+			&& FMath::Abs(L.Z) <= 400.f
+			&& AWGTerrain::SolEn(L) == EAWGSol::Sable)
 		{
 			Starts.Add(*It);
 		}
@@ -139,6 +146,46 @@ void AAWGFightingGameMode::BeginPlay()
 			ConfirmSelection();
 			UE_LOG(LogAWG, Warning, TEXT("AutoDuel: combat lance automatiquement"));
 		}, 2.0f, false);
+
+		// -TestSol : l'auto-test de la carte du praticable. Il tourne dans la
+		// carte reelle, avec les combattants reellement places, une fois le
+		// combat lance — donc apres que les points de depart ont ete valides.
+		if (FParse::Param(FCommandLine::Get(), TEXT("TestSol")))
+		{
+			FTimerHandle ThSol;
+			GetWorldTimerManager().SetTimer(ThSol, [this]()
+			{
+				GEngine->Exec(GetWorld(), TEXT("awg.TestSol"));
+			}, 6.0f, false);
+		}
+
+		// -Shot : captures moteur PENDANT le combat. `-ExecCmds="HighResShot"`
+		// se declenche au chargement, donc sur l'ecran de selection : inutile
+		// pour juger un personnage. Trois prises espacees couvrent le neutre,
+		// une attaque et une reaction.
+		if (FParse::Param(FCommandLine::Get(), TEXT("Shot")))
+		{
+			// La premiere serie a 11/16/21 s tombait encore sur l'ecran de
+			// selection : le duel automatique confirme a 2 s, puis la manche
+			// a son intro. On decale au-dela.
+			for (const float Delai : { 18.f, 24.f, 30.f })
+			{
+				FTimerHandle ThShot;
+				GetWorldTimerManager().SetTimer(ThShot, [this]()
+				{
+					GEngine->Exec(GetWorld(), TEXT("HighResShot 1280x720"));
+				}, Delai, false);
+			}
+		}
+
+		if (FParse::Param(FCommandLine::Get(), TEXT("TestNoyade")))
+		{
+			FTimerHandle ThNoy;
+			GetWorldTimerManager().SetTimer(ThNoy, [this]()
+			{
+				GEngine->Exec(GetWorld(), TEXT("awg.TestNoyade"));
+			}, 9.0f, false);
+		}
 
 		// -TestC : le scenario de non-regression du bug touche C s'arme tout
 		// seul une fois le combat lance (aucune dependance au timing externe).
