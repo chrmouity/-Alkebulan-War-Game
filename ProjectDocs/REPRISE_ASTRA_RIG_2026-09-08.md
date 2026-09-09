@@ -52,3 +52,109 @@ SSR r.ReflectionMethod=0 : proposition Opus à mesurer, pas un gain appliqué ou
 
 ## Prompt de reprise prêt à transmettre
 Tu reprends le projet C:/Dev/Unreal Projects/Alkebulan_War_Game. Lis d'abord ProjectDocs/REPRISE_ASTRA_RIG_2026-09-08.md et la passation Opus du 08/09. Vérifie git status et le HEAD actuel : des travaux terrain/IA/arène étaient non commités à l'audit et doivent être conservés. Priorité : inspection visuelle des mains, modélisation de quatre doigts et d'un pouce opposable sur une copie, audit anatomique des poids Head, rig préservant les chaînes existantes, puis Control Rig adapté à AWGAnimInstance. Aucune main nouvelle ni Control Rig n'est encore livré. Le V4 mesuré a 74 689 sommets, 149 998 faces, 24 os, aucun sommet sans poids; 38 464 sommets sont dominés par Head, ce qui ne suffit pas à condamner les poids des cheveux. Valide les 11 clips et une séquence féline basse avec torsion, changement d'appui et coup de pied tournant. Ne force jamais le squelette Meyo, ne multiplie pas les translations sans mesure. Tiens les preuves, solutions et limites à jour dans ce rapport, affiche le rapport directement à Chris à chaque jalon et commite les changements que tu as effectivement vérifiés. Termine les mains et les déformations avant de considérer le budget d'os ou le pack Niagara comme une réussite visuelle.
+---
+
+# RESULTATS OPUS 5 — 08/09/2026, apres l'audit Astra
+
+## Priorite 1 (modeliser les mains) : SANS OBJET
+
+Astra n'avait pas confirme la topologie et avait raison de s'en mefier :
+mes DEUX diagnostics statistiques etaient faux, en sens opposes.
+
+Le rendu Blender du maillage V4 tranche : **BurnPanthera a une vraie main
+anatomique** — quatre doigts avec phalanges marquees, pouce opposable
+implante lateralement, eminence thenar. Rien a sculpter.
+
+Cause de l'erreur : je construisais l'axe transversal comme un
+perpendiculaire ARBITRAIRE a l'axe long. Quand il tombait sur l'epaisseur
+de la main, les cinq doigts se projetaient les uns sur les autres — d'ou
+« moufle ». Corrige par diagonalisation de Jacobi : les trois axes viennent
+de la matrice de covariance. Aplatissement mesure 6,4 (gauche) et 5,7
+(droite), donc l'axe transversal est fiable.
+
+Lecon : sur une question de FORME, rendre une image avant de croire un
+critere statistique. `Pipeline/mains/rendre_main.py`.
+
+## Priorite 2 (poids Head) : SAINE — la mefiance d'Astra etait justifiee
+
+Epreuve de rotation sur le V4 : la tete tourne de 40 deg, on mesure le
+deplacement de chaque sommet par bande de hauteur (Blender calcule la peau,
+pas moi).
+
+    bandes 1-5 (0 a 0,85 m)   deplacement max 0,0000
+    bande 6   (0,85-1,02 m)   moyenne 0,031, max 0,226
+    bande 9   (1,36-1,53 m)   moyenne 0,130, max 0,196
+
+La moitie basse ne bouge PAS DU TOUT. Au-dessus, une minorite de sommets
+bouge beaucoup : signature d'une chevelure longue. **Une correction globale
+des poids Head aurait detruit les cheveux.** Aucune modification faite.
+`Pipeline/mains/auditer_v4.py`.
+
+## Priorite 3 (rig) : 30 os de doigts poses, pondérés, verifies
+
+`Pipeline/mains/rigger_mains.py` -> `SK_BurnPantheraV5_mains.fbx` (54 os).
+
+Placement mesure, jamais devine :
+  - axe long / transversal / normale par Jacobi ;
+  - metacarpo-phalangienne trouvee la ou la bande cesse d'avoir l'epaisseur
+    d'un doigt (seuil 1,45x l'epaisseur du quart distal) ;
+  - pouce = ce qui reste hors paume et doigts longs, avec garde qui
+    raccourcit la chaine tant qu'une articulation approche un doigt long.
+
+Longueurs finales : pouce 4,64 / 4,93 cm, doigts 5,5 a 7,9 cm sur des mains
+de 15,8 et 17,1 cm. 19 articulations sur 20 dans la chair a gauche.
+
+### La ponderation, et la lecon principale
+
+J'ai cherche la cause des dechirures une par une : capture a distance
+(eliminee, sommet le plus lointain a 1,6 cm), frontiere des sommets traites
+(eliminee), melange entre doigts (elimine), seuil dur — devenu lui-meme la
+cause —, choix de la chaine. Progression : x31 -> x25 -> x23 -> x23.
+
+Le probleme n'etait pas UNE cause mais une CLASSE : deux voisins aux poids
+trop differents etirent l'arete qui les joint, quelle qu'en soit l'origine.
+Six passes de lissage sur le voisinage, somme des poids conservee :
+**x23,2 -> x4,0**. Un facteur 4 sur une arete de 2,7 mm, c'est un
+centimetre — ce que fait la peau aux articulations.
+
+Outil conserve : `Pipeline/mains/trouver_dechirure.py` compare la longueur
+de chaque arete au repos et en pose, et imprime les groupes de sommets aux
+extremites. C'est lui qui a nomme le coupable (`RightHandIndex1` contre
+`RightHandThumb3`, x31,4) la ou trois hypotheses raisonnables s'etaient
+trompees. A rejouer pour la colonne, les torsions et la queue.
+
+## Verification de l'import : COMPLETE
+
+Import dans le squelette EXISTANT (`SK_BurnPantheraV4_Skeleton`), maillage
+dans un asset candidat separe (`/Game/Fighters/BP/Candidat/`). Le maillage
+joue n'a PAS ete remplace.
+
+| Controle | Resultat |
+|---|---|
+| Geometrie source vs exportee | 74 689 sommets, 149 998 triangles — **identique** |
+| Os | 24 -> 54 (30 doigts ajoutes) |
+| 25 os d'origine : parents | **0 changement** |
+| 25 os d'origine : pose de repos | **0 ecart** |
+| 46 clips lies au squelette | **0,0000 de deplacement, 0,0000 de rotation** |
+| dont les 11 authores | tous OK |
+
+Protocole : releve des poses AVANT import (6 instants x 25 pistes x 46
+clips), import, releve APRES, comparaison. Scripts `relever_clips.py`,
+`comparer_clips.py`, `comparer_reference.py`.
+
+**Correction a la passation precedente** : j'avais ecrit qu'inserer un os
+etait sans effet si les positions de repos mondiales etaient preservees.
+C'est FAUX — Unreal stocke des transformations locales absolues, une
+insertion decale la pose de la transformation de repos de l'os insere.
+Astra avait raison. Ici le probleme ne se pose pas : les 30 os sont des
+ENFANTS de LeftHand/RightHand, donc purement additifs. Toute insertion
+future dans la colonne exigera de reecrire les pistes
+(`T' = Repos(N)^-1 . T`) et de refaire cette comparaison.
+
+## Ce qui reste
+
+  - basculer le maillage joue sur le candidat (decision non prise) ;
+  - colonne, torsions, orteils, queue felinne — vers 120-150 os ;
+  - Control Rig ;
+  - sequence d'acceptation : pose felinne basse, torsion, changement
+    d'appui, coup de pied tournant.
