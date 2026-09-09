@@ -69,6 +69,10 @@
         {
             "Name": "UnrealMCPython",
             "Enabled": true
+        },
+        {
+            "Name": "Effekseer",
+            "Enabled": true
         }
     ]
 }
